@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#10131b">
+  <title>Accelerometer FFT</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <h1>Accelerometer FFT</h1>
+  <p>Live device acceleration and frequency spectrum. Keep this page open while moving the device.</p>
+  <div class="controls"><button id="toggle">Start sensor</button><button id="clear" disabled>Clear</button><span id="status">Waiting to start</span></div>
+  <div class="values">
+    <div class="value"><span>X</span><strong id="vx">—</strong> m/s²</div><div class="value"><span>Y</span><strong id="vy">—</strong> m/s²</div>
+    <div class="value"><span>Z</span><strong id="vz">—</strong> m/s²</div><div class="value"><span>Magnitude</span><strong id="vm">—</strong> m/s²</div>
+  </div>
+  <section><h2>Acceleration over time <small>— Time (s) × Acceleration (m/s²)</small></h2><div class="legend"><span><i class="dot x"></i>X</span><span><i class="dot y"></i>Y</span><span><i class="dot z"></i>Z</span></div><canvas id="wave"></canvas></section>
+  <section><h2>Frequency spectrum <span id="rate"></span> <small>— Frequency (Hz) × Amplitude (m/s²)</small></h2><div class="legend"><span><i class="dot x"></i>X</span><span><i class="dot y"></i>Y</span><span><i class="dot z"></i>Z</span><span><i class="dot m"></i>Magnitude</span></div><canvas id="fft"></canvas></section>
+  <script src="app.js" defer></script>
+</body>
+</html>
