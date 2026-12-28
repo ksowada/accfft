@@ -1,0 +1,9 @@
+.idea/
+node_modules/
+dist/
+
+# local only
+deploy.sh
+deploy-local.sh
+rsync.sh
+README.local.md

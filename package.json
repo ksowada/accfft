@@ -1,0 +1,16 @@
+{
+  "name": "accfft",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Webapp that shows accelerometer data in time and fft",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:watch": "vite build --watch",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^8.3.8"
+  }
+}
