@@ -25,14 +25,16 @@ function resize(canvas) {
   }
   return r;
 }
-// With maxFreq the chart is a spectrum: zero at the bottom and a Hz axis.
-function paint(canvas, series, labels, maxFreq = 0) {
+// spectrum: draw zero at the bottom instead of the middle.
+// axis: { max, unit } adds a labelled horizontal axis from 0 to max.
+// positions: place of each value on the axis, evenly spread if missing.
+function paint(canvas, series, labels, { spectrum, axis, positions } = {}) {
   const r = resize(canvas),
     ctx = canvas.getContext("2d"),
     w = r.width,
-    h = r.height - (maxFreq ? 20 : 0),
-    zero = maxFreq ? h : h / 2,
-    span = maxFreq ? h * 0.94 : h * 0.44;
+    h = r.height - (axis ? 20 : 0),
+    zero = spectrum ? h : h / 2,
+    span = spectrum ? h * 0.94 : h * 0.44;
   ctx.clearRect(0, 0, w, r.height);
   ctx.strokeStyle = "#283348";
   ctx.lineWidth = 1;
@@ -43,7 +45,7 @@ function paint(canvas, series, labels, maxFreq = 0) {
     ctx.lineTo(w, y);
     ctx.stroke();
   }
-  if (maxFreq) paintFrequencyAxis(ctx, w, h, maxFreq);
+  if (axis) paintAxis(ctx, w, h, axis);
   const all = series.flat();
   if (!all.length) return;
   let max = Math.max(...all.map(Math.abs), 0.1);
@@ -53,30 +55,33 @@ function paint(canvas, series, labels, maxFreq = 0) {
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     data.forEach((v, i) => {
-      let x = (i * w) / (data.length - 1),
+      let x = w * (positions ? positions[i] / axis.max : i / (data.length - 1)),
         y = zero - (v / max) * span;
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     });
     ctx.stroke();
   });
-  if (!maxFreq) {
+  if (!spectrum) {
     ctx.fillStyle = "#9eacc2";
     ctx.font = "12px system-ui, sans-serif";
     ctx.textBaseline = "top";
     ctx.fillText(`±${(max / 0.88).toFixed(2)} m/s²`, 4, 4);
   }
 }
-function paintFrequencyAxis(ctx, w, h, maxFreq) {
-  const step = [1, 2, 5, 10, 20, 50, 100].find((s) => maxFreq / s <= 7) || 200;
+function paintAxis(ctx, w, h, { max, unit }) {
+  const step = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100].find(
+    (s) => max / s <= 7,
+  ) || 200;
   ctx.fillStyle = "#9eacc2";
   ctx.font = "12px system-ui, sans-serif";
   ctx.textBaseline = "top";
   ctx.beginPath();
   ctx.moveTo(0, h);
   ctx.lineTo(w, h);
-  for (let f = 0; f <= maxFreq; f += step) {
-    const x = (f / maxFreq) * w,
-      text = f ? String(f) : "0 Hz",
+  for (let i = 0; i * step <= max; i++) {
+    const v = i * step,
+      x = (v / max) * w,
+      text = v ? String(+v.toFixed(1)) : `0 ${unit}`,
       half = ctx.measureText(text).width / 2;
     ctx.moveTo(x, 0);
     ctx.lineTo(x, h);
@@ -129,10 +134,26 @@ function withoutMean(values) {
 function draw() {
   updateMeasurement();
   const data = ["x", "y", "z"].map((k) => buffer[k]);
+  // A measurement is shown from its start until now, and in full when finished.
+  // Live data is a moving window.
+  const wave = result?.wave || measurement?.wave;
   // Gravity is constant, so removing the mean leaves the vibration.
-  paint(el("wave"), data.map(withoutMean), ["x", "y", "z"]);
-  const [x, y, z] = result ? result.spectra : data.map(fft),
-    rate = result ? result.rate : sampleRate,
+  paint(
+    el("wave"),
+    (wave ? wave.data : data).map(withoutMean),
+    ["x", "y", "z"],
+    wave && {
+      axis: {
+        max: result ? MEASURE_TIME / 1000 : wave.times.at(-1) || 0.1,
+        unit: "s",
+      },
+      positions: wave.times,
+    },
+  );
+  // While measuring, the spectrum is the average from the start until now.
+  const average = result || measurement?.average,
+    [x, y, z] = average ? average.spectra : data.map(fft),
+    rate = average ? average.rate : sampleRate,
     // Combining the spectra keeps gravity from distorting the frequencies.
     mag = x.map((v, i) => Math.hypot(v, y[i], z[i])),
     peak = findPeak(mag, rate);
@@ -140,7 +161,10 @@ function draw() {
     el("fft"),
     [x, y, z, mag],
     ["x", "y", "z", "m"],
-    mag.length ? ((N / 2 - 1) * rate) / N : 0,
+    {
+      spectrum: true,
+      axis: mag.length && { max: ((N / 2 - 1) * rate) / N, unit: "Hz" },
+    },
   );
   el("peak").textContent = peak
     ? `${peak.freq.toFixed(1)} Hz (${peak.amplitude.toFixed(2)} m/s²)`
@@ -150,11 +174,13 @@ function draw() {
 // Wait until the device is put down, then record and average the spectra.
 async function startMeasurement() {
   measure.disabled = true;
-  const ready = running || (await start());
+  const live = running,
+    ready = live || (await start());
   measure.disabled = false;
   if (!ready) return;
-  clearSamples();
-  measurement = { recording: false, since: performance.now() };
+  // Live charts continue during the countdown. If the sensor was stopped, they
+  // stay empty until the recording starts.
+  measurement = { recording: false, since: performance.now(), hold: !live };
   status.textContent = "Put the device down";
 }
 function updateMeasurement() {
@@ -171,6 +197,7 @@ function updateMeasurement() {
       since: performance.now(),
       samples: 0,
       count: 0,
+      wave: { data: [[], [], []], times: [] },
       power: ["x", "y", "z"].map(() => Array(N / 2).fill(0)),
     };
     measure.textContent = "Measuring 0%";
@@ -180,7 +207,11 @@ function updateMeasurement() {
   } else finishMeasurement();
 }
 function recordSample(now) {
-  const m = measurement;
+  const m = measurement,
+    time = now - m.since;
+  if (time > MEASURE_TIME) return;
+  m.wave.times.push(time / 1000);
+  ["x", "y", "z"].forEach((k, i) => m.wave.data[i].push(buffer[k].at(-1)));
   if (!m.samples++) m.first = now;
   m.last = now;
   // One spectrum per half window, so every sample is used evenly.
@@ -189,20 +220,25 @@ function recordSample(now) {
     fft(buffer[k]).forEach((v, bin) => (m.power[i][bin] += v * v)),
   );
   m.count++;
-}
-function finishMeasurement() {
-  const m = measurement;
-  if (!m.count) {
-    stop("Not enough sensor data to measure");
-    return;
-  }
-  result = {
+  m.average = {
     spectra: m.power.map((p) => p.map((v) => Math.sqrt(v / m.count))),
     rate: ((m.samples - 1) * 1000) / (m.last - m.first),
   };
-  stop("Measurement finished");
+  showAverageInfo(m.average.rate, time);
+}
+function showAverageInfo(rate, time) {
   el("rate").textContent =
-    `(~${result.rate.toFixed(0)} Hz, ${MEASURE_TIME / 1000}s average)`;
+    `(~${rate.toFixed(0)} Hz, ${Math.round(time / 1000)}s average)`;
+}
+function finishMeasurement() {
+  const m = measurement;
+  if (!m.average) {
+    stop("Not enough sensor data to measure");
+    return;
+  }
+  result = { wave: m.wave, ...m.average };
+  stop("Measurement finished");
+  showAverageInfo(result.rate, MEASURE_TIME);
 }
 function cancelMeasurement(message) {
   measurement = null;
@@ -218,6 +254,11 @@ function clearSamples() {
 function motion(e) {
   const a = e.accelerationIncludingGravity || e.acceleration;
   if (!a || ![a.x, a.y, a.z].every(Number.isFinite)) return;
+  ["x", "y", "z"].forEach((k) => (el("v" + k).textContent = a[k].toFixed(2)));
+  el("vm").textContent = Math.hypot(a.x, a.y, a.z).toFixed(2);
+  if (!receiving && !measurement) status.textContent = "Reading live sensor";
+  receiving = true;
+  if (measurement?.hold) return;
   const now = performance.now();
   if (now - buffer.t.at(-1) > MAX_GAP) {
     clearSamples();
@@ -228,18 +269,15 @@ function motion(e) {
   ["x", "y", "z"].forEach((k) => {
     buffer[k].push(a[k]);
     if (buffer[k].length > N) buffer[k].shift();
-    el("v" + k).textContent = a[k].toFixed(2);
   });
-  el("vm").textContent = Math.hypot(a.x, a.y, a.z).toFixed(2);
   const time = now - buffer.t[0];
   if (time > 0) {
     sampleRate = ((buffer.t.length - 1) * 1000) / time;
-    el("rate").textContent =
-      `(~${sampleRate.toFixed(0)} Hz, ${(N / sampleRate) | 0}s window)`;
+    if (!measurement?.average)
+      el("rate").textContent =
+        `(~${sampleRate.toFixed(0)} Hz, ${(N / sampleRate) | 0}s window)`;
   }
   if (measurement?.recording) recordSample(now);
-  if (!receiving && !measurement) status.textContent = "Reading live sensor";
-  receiving = true;
 }
 async function keepScreenOn() {
   if (!navigator.wakeLock || (wakeLock && !wakeLock.released)) return;
