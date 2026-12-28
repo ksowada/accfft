@@ -23,7 +23,10 @@ const GUTTER = 38, // space for the labels of the vertical axis
   TOP = 24, // space for its unit
   BOTTOM = 20, // space for the labels of the horizontal axis
   STEPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200],
-  scales = {}; // vertical scale of each chart
+  HOLD_TIME = 500, // ms the vertical scale remembers extremes
+  GROW_TIME = 60, // ms, time constant when it grows
+  SHRINK_TIME = 300, // ms, time constant when it shrinks
+  scales = {}; // vertical scale of each live chart
 function resize(canvas) {
   const d = devicePixelRatio || 1,
     r = canvas.getBoundingClientRect(),
@@ -37,28 +40,39 @@ function resize(canvas) {
   return r;
 }
 // Vertical scale that fits lo to hi and starts and ends on a labelled value.
-// Live charts grow at once but shrink only after a second, to avoid flicker.
-function fitScale(id, lo, hi, height, live) {
+function fitScale(lo, hi, height) {
   const count = Math.max(2, Math.floor(height / 24)),
     step =
-      STEPS.find((s) => Math.ceil(hi / s) - Math.floor(lo / s) <= count) || 500,
-    next = {
-      min: Math.floor(lo / step) * step,
-      max: Math.ceil(hi / step) * step,
-      step,
-      used: performance.now(),
-    },
-    old = scales[id];
-  if (
-    live &&
-    old &&
-    old.min <= lo &&
-    old.max >= hi &&
-    (old.min !== next.min || old.max !== next.max) &&
-    next.used - old.used < 1000
-  )
-    return old;
-  return (scales[id] = next);
+      STEPS.find((s) => Math.ceil(hi / s) - Math.floor(lo / s) <= count) || 500;
+  return {
+    min: Math.floor(lo / step) * step,
+    max: Math.ceil(hi / step) * step,
+    step,
+  };
+}
+// Vertical scale of live charts. It glides to the latest extremes,
+// at once when they grow and after a short hold when they shrink, so noise
+// hardly moves it.
+function smoothScale(id, lo, hi, height) {
+  const now = performance.now(),
+    old = scales[id],
+    recent = (old?.recent || []).filter((r) => now - r.now < HOLD_TIME);
+  recent.push({ now, lo, hi });
+  // A little space keeps the curves off the edges.
+  const low = Math.min(...recent.map((r) => r.lo)) * 1.05,
+    high = Math.max(...recent.map((r) => r.hi)) * 1.05,
+    glide = (from, to, grows) =>
+      to +
+      (from - to) * Math.exp((old.now - now) / (grows ? GROW_TIME : SHRINK_TIME)),
+    min = old ? glide(old.min, low, low < old.min) : low,
+    max = old ? glide(old.max, high, high > old.max) : high,
+    count = Math.max(2, Math.floor(height / 24)),
+    // Finer labels need some reserve, so they do not switch back and forth.
+    step =
+      STEPS.find(
+        (s) => (max - min) / s <= (s < old?.step ? count * 0.8 : count),
+      ) || 500;
+  return (scales[id] = { min, max, step, now, recent });
 }
 function ticks({ min, max, step }) {
   const digits = Math.max(0, -Math.floor(Math.log10(step))),
@@ -70,7 +84,7 @@ function ticks({ min, max, step }) {
 }
 // axis: { min, max, unit } of the horizontal axis.
 // positions: place of each value on that axis.
-// spectrum: values start at zero. live: keep the vertical scale steady.
+// spectrum: values start at zero. live: move the vertical scale smoothly.
 // marks: points { x, y } to highlight. cursor: position of a vertical line.
 function paint(
   canvas,
@@ -88,13 +102,12 @@ function paint(
     delete scales[canvas.id];
     return;
   }
-  const scale = fitScale(
-      canvas.id,
-      spectrum ? 0 : Math.min(...all, -0.1),
-      Math.max(...all, 0.1),
-      bottom - TOP,
-      live,
-    ),
+  if (!live) delete scales[canvas.id];
+  const lo = spectrum ? 0 : Math.min(...all, -0.1),
+    hi = Math.max(...all, 0.1),
+    scale = live
+      ? smoothScale(canvas.id, lo, hi, bottom - TOP)
+      : fitScale(lo, hi, bottom - TOP),
     toX = (v) =>
       GUTTER + ((v - axis.min) / (axis.max - axis.min)) * (right - GUTTER),
     toY = (v) =>
@@ -129,6 +142,11 @@ function paint(
       bottom + 6,
     );
   });
+  // A sudden peak can leave the chart until the scale has caught up.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(GUTTER, TOP - 4, r.width - GUTTER, bottom - TOP + 8);
+  ctx.clip();
   ctx.lineWidth = 1.5;
   ctx.lineJoin = "round";
   series.forEach((data, k) => {
@@ -144,6 +162,7 @@ function paint(
     ctx.arc(toX(x), toY(y), 3, 0, 2 * Math.PI);
     ctx.fill();
   });
+  ctx.restore();
 }
 // Precalculated, because the spectra are updated with every frame.
 const COS = Array.from({ length: N }, (_, i) => Math.cos((2 * Math.PI * i) / N)),
