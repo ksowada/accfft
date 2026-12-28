@@ -13,81 +13,135 @@ let running = false,
   sampleRate = 0,
   measurement = null, // running measurement
   result = null, // finished measurement, shown instead of live data
-  wakeLock = null;
+  wakeLock = null,
+  cursor = null, // frequency picked in the spectrum
+  maxFreq = 0; // right end of the spectrum
 const colors = { x: "#ff7272", y: "#70a7ff", z: "#f6d365", m: "#69d6a5" };
+const GUTTER = 38, // space for the labels of the vertical axis
+  TOP = 24, // space for its unit
+  BOTTOM = 20, // space for the labels of the horizontal axis
+  STEPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200],
+  scales = {}; // vertical scale of each chart
 function resize(canvas) {
   const d = devicePixelRatio || 1,
-    r = canvas.getBoundingClientRect();
-  if (canvas.width !== r.width * d || canvas.height !== r.height * d) {
-    canvas.width = r.width * d;
-    canvas.height = r.height * d;
+    r = canvas.getBoundingClientRect(),
+    w = Math.round(r.width * d),
+    h = Math.round(r.height * d);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
     canvas.getContext("2d").scale(d, d);
   }
   return r;
 }
-// spectrum: draw zero at the bottom instead of the middle.
-// axis: { max, unit } adds a labelled horizontal axis from 0 to max.
-// positions: place of each value on the axis, evenly spread if missing.
-function paint(canvas, series, labels, { spectrum, axis, positions } = {}) {
+// Vertical scale that fits lo to hi and starts and ends on a labelled value.
+// Live charts grow at once but shrink only after a second, to avoid flicker.
+function fitScale(id, lo, hi, height, live) {
+  const count = Math.max(2, Math.floor(height / 24)),
+    step =
+      STEPS.find((s) => Math.ceil(hi / s) - Math.floor(lo / s) <= count) || 500,
+    next = {
+      min: Math.floor(lo / step) * step,
+      max: Math.ceil(hi / step) * step,
+      step,
+      used: performance.now(),
+    },
+    old = scales[id];
+  if (
+    live &&
+    old &&
+    old.min <= lo &&
+    old.max >= hi &&
+    (old.min !== next.min || old.max !== next.max) &&
+    next.used - old.used < 1000
+  )
+    return old;
+  return (scales[id] = next);
+}
+function ticks({ min, max, step }) {
+  const digits = Math.max(0, -Math.floor(Math.log10(step))),
+    list = [];
+  // The small tolerance keeps the last tick despite rounding errors.
+  for (let i = Math.ceil(min / step - 1e-6); i * step <= max + step * 1e-6; i++)
+    list.push({ v: i * step, text: (i * step).toFixed(digits).replace("-", "−") });
+  return list;
+}
+// axis: { min, max, unit } of the horizontal axis.
+// positions: place of each value on that axis.
+// spectrum: values start at zero. live: keep the vertical scale steady.
+// marks: points { x, y } to highlight. cursor: position of a vertical line.
+function paint(
+  canvas,
+  series,
+  labels,
+  { axis, positions, spectrum, live, marks = [], cursor = null },
+) {
   const r = resize(canvas),
     ctx = canvas.getContext("2d"),
-    w = r.width,
-    h = r.height - (axis ? 20 : 0),
-    zero = spectrum ? h : h / 2,
-    span = spectrum ? h * 0.94 : h * 0.44;
-  ctx.clearRect(0, 0, w, r.height);
-  ctx.strokeStyle = "#283348";
-  ctx.lineWidth = 1;
-  for (let i = 1; i < 4; i++) {
-    let y = (h * i) / 4;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
+    right = r.width - 8,
+    bottom = r.height - BOTTOM,
+    all = series.flat();
+  ctx.clearRect(0, 0, r.width, r.height);
+  if (positions.length < 2) {
+    delete scales[canvas.id];
+    return;
   }
-  if (axis) paintAxis(ctx, w, h, axis);
-  const all = series.flat();
-  if (!all.length) return;
-  let max = Math.max(...all.map(Math.abs), 0.1);
-  series.forEach((data, k) => {
-    if (data.length < 2) return;
-    ctx.strokeStyle = colors[labels[k]];
-    ctx.lineWidth = 1.5;
+  const scale = fitScale(
+      canvas.id,
+      spectrum ? 0 : Math.min(...all, -0.1),
+      Math.max(...all, 0.1),
+      bottom - TOP,
+      live,
+    ),
+    toX = (v) =>
+      GUTTER + ((v - axis.min) / (axis.max - axis.min)) * (right - GUTTER),
+    toY = (v) =>
+      bottom - ((v - scale.min) / (scale.max - scale.min)) * (bottom - TOP);
+  ctx.font = "12px system-ui, sans-serif";
+  ctx.fillStyle = "#aeb8ca";
+  ctx.lineWidth = 1;
+  const line = (x1, y1, x2, y2, color) => {
+    ctx.strokeStyle = color;
     ctx.beginPath();
-    data.forEach((v, i) => {
-      let x = w * (positions ? positions[i] / axis.max : i / (data.length - 1)),
-        y = zero - (v / max) * span;
-      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-    });
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  };
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "right";
+  ctx.fillText("m/s²", GUTTER - 5, 8);
+  ticks(scale).forEach(({ v, text }) => {
+    line(GUTTER, toY(v), right, toY(v), v ? "#283348" : "#5a6a88");
+    ctx.fillText(text, GUTTER - 5, toY(v));
+  });
+  ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+  const step = STEPS.find((s) => (axis.max - axis.min) / s <= 7) || 500;
+  ticks({ ...axis, step }).forEach(({ v, text }) => {
+    const label = v ? text : `0 ${axis.unit}`,
+      width = ctx.measureText(label).width;
+    line(toX(v), TOP, toX(v), bottom, "#283348");
+    ctx.fillText(
+      label,
+      Math.min(toX(v) - width / 2, r.width - width - 2),
+      bottom + 6,
+    );
+  });
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = "round";
+  series.forEach((data, k) => {
+    ctx.strokeStyle = colors[labels[k]];
+    ctx.beginPath();
+    data.forEach((v, i) => ctx.lineTo(toX(positions[i]), toY(v)));
     ctx.stroke();
   });
-  if (!spectrum) {
-    ctx.fillStyle = "#9eacc2";
-    ctx.font = "12px system-ui, sans-serif";
-    ctx.textBaseline = "top";
-    ctx.fillText(`±${(max / 0.88).toFixed(2)} m/s²`, 4, 4);
-  }
-}
-function paintAxis(ctx, w, h, { max, unit }) {
-  const step = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100].find(
-    (s) => max / s <= 7,
-  ) || 200;
-  ctx.fillStyle = "#9eacc2";
-  ctx.font = "12px system-ui, sans-serif";
-  ctx.textBaseline = "top";
-  ctx.beginPath();
-  ctx.moveTo(0, h);
-  ctx.lineTo(w, h);
-  for (let i = 0; i * step <= max; i++) {
-    const v = i * step,
-      x = (v / max) * w,
-      text = v ? String(+v.toFixed(1)) : `0 ${unit}`,
-      half = ctx.measureText(text).width / 2;
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, h);
-    ctx.fillText(text, Math.min(Math.max(x - half, 2), w - 2 * half - 2), h + 5);
-  }
-  ctx.stroke();
+  if (cursor !== null) line(toX(cursor), TOP, toX(cursor), bottom, "#edf1f8");
+  ctx.fillStyle = "#edf1f8";
+  marks.forEach(({ x, y }) => {
+    ctx.beginPath();
+    ctx.arc(toX(x), toY(y), 3, 0, 2 * Math.PI);
+    ctx.fill();
+  });
 }
 function fft(values) {
   // Discrete Fourier transform: small fixed window, clear and dependency-free.
@@ -123,9 +177,14 @@ function findPeak(spectrum, rate) {
     d = Math.max(0, (2 * ratio - 1) / (ratio + 1)),
     loss = d ? Math.sin(Math.PI * d) / (Math.PI * d * (1 - d * d)) : 1;
   return {
+    bin: k,
     freq: ((k + (right > left ? d : -d)) * rate) / N,
     amplitude: spectrum[k] / loss,
   };
+}
+// Rounded to 10, more digits would only pretend to be exact.
+function rpm(freq) {
+  return `${Math.round(freq * 6) * 10} rpm`;
 }
 function withoutMean(values) {
   const mean = values.reduce((s, v) => s + v, 0) / values.length;
@@ -135,21 +194,26 @@ function draw() {
   updateMeasurement();
   const data = ["x", "y", "z"].map((k) => buffer[k]);
   // A measurement is shown from its start until now, and in full when finished.
-  // Live data is a moving window.
-  const wave = result?.wave || measurement?.wave;
+  // Live data is a moving window that ends now, at 0 s.
+  const wave = result?.wave || measurement?.wave,
+    times = wave
+      ? wave.times
+      : buffer.t.map((t) => (t - buffer.t.at(-1)) / 1000);
   // Gravity is constant, so removing the mean leaves the vibration.
-  paint(
-    el("wave"),
-    (wave ? wave.data : data).map(withoutMean),
-    ["x", "y", "z"],
-    wave && {
-      axis: {
-        max: result ? MEASURE_TIME / 1000 : wave.times.at(-1) || 0.1,
-        unit: "s",
-      },
-      positions: wave.times,
+  const vibration = (wave ? wave.data : data).map(withoutMean),
+    total = vibration[0].map((v, i) =>
+      Math.hypot(v, vibration[1][i], vibration[2][i]),
+    );
+  // The total is drawn first, so it does not cover the single directions.
+  paint(el("wave"), [total, ...vibration], ["m", "x", "y", "z"], {
+    axis: {
+      min: wave ? 0 : times[0],
+      max: result ? MEASURE_TIME / 1000 : times.at(-1),
+      unit: "s",
     },
-  );
+    positions: times,
+    live: !result,
+  });
   // While measuring, the spectrum is the average from the start until now.
   const average = result || measurement?.average,
     [x, y, z] = average ? average.spectra : data.map(fft),
@@ -157,19 +221,32 @@ function draw() {
     // Combining the spectra keeps gravity from distorting the frequencies.
     mag = x.map((v, i) => Math.hypot(v, y[i], z[i])),
     peak = findPeak(mag, rate);
-  paint(
-    el("fft"),
-    [x, y, z, mag],
-    ["x", "y", "z", "m"],
-    {
-      spectrum: true,
-      axis: mag.length && { max: ((N / 2 - 1) * rate) / N, unit: "Hz" },
-    },
-  );
-  el("peak").textContent = peak
-    ? `${peak.freq.toFixed(1)} Hz (${peak.amplitude.toFixed(2)} m/s²)`
-    : "—";
+  maxFreq = mag.length ? ((N / 2 - 1) * rate) / N : 0;
+  paint(el("fft"), [x, y, z, mag], ["x", "y", "z", "m"], {
+    axis: { min: 0, max: maxFreq, unit: "Hz" },
+    positions: mag.map((v, i) => (i * rate) / N),
+    spectrum: true,
+    live: !result,
+    marks: peak ? [{ x: (peak.bin * rate) / N, y: mag[peak.bin] }] : [],
+    cursor: cursor === null ? null : Math.min(cursor, maxFreq),
+  });
+  el("title").textContent = average ? "Average" : "Spectrum";
+  showReadout(mag, rate, peak);
+  el("limit").textContent = rate ? `${Math.floor(rate / 2)} Hz` : "—";
   requestAnimationFrame(draw);
+}
+// Total at the picked frequency, or the peak if none is picked.
+function showReadout(mag, rate, peak) {
+  const picked = mag.length > 0 && cursor !== null;
+  let value = peak;
+  if (picked) {
+    const bin = Math.min(Math.round((cursor * N) / rate), N / 2 - 1);
+    value = { freq: (bin * rate) / N, amplitude: mag[bin] };
+  }
+  el("label").textContent = picked ? "At" : "Peak";
+  el("readout").textContent = value
+    ? `${value.freq.toFixed(1)} Hz · ${rpm(value.freq)} · ${value.amplitude.toFixed(2)} m/s²`
+    : "—";
 }
 // Wait until the device is put down, then record and average the spectra.
 async function startMeasurement() {
@@ -228,7 +305,7 @@ function recordSample(now) {
 }
 function showAverageInfo(rate, time) {
   el("rate").textContent =
-    `(~${rate.toFixed(0)} Hz, ${Math.round(time / 1000)}s average)`;
+    `~${rate.toFixed(0)} Hz, ${Math.round(time / 1000)} s`;
 }
 function finishMeasurement() {
   const m = measurement;
@@ -275,7 +352,7 @@ function motion(e) {
     sampleRate = ((buffer.t.length - 1) * 1000) / time;
     if (!measurement?.average)
       el("rate").textContent =
-        `(~${sampleRate.toFixed(0)} Hz, ${(N / sampleRate) | 0}s window)`;
+        `~${sampleRate.toFixed(0)} Hz, ${(N / sampleRate) | 0} s window`;
   }
   if (measurement?.recording) recordSample(now);
 }
@@ -303,7 +380,7 @@ async function start() {
     receiving = false;
     toggle.textContent = "Stop sensor";
     clear.disabled = false;
-    status.textContent = "Sensor started — move the device";
+    status.textContent = "Sensor started";
     keepScreenOn();
     return true;
   } catch (e) {
@@ -331,6 +408,31 @@ clear.onclick = () => {
   cancelMeasurement("Samples cleared");
   clearSamples();
 };
+// Tap or drag in the spectrum to read a frequency, tap the line to remove it.
+const chart = el("fft");
+let press = null; // where the finger went down, and whether on the line
+function pick(e) {
+  const r = chart.getBoundingClientRect(),
+    part = (e.clientX - r.left - GUTTER) / (r.width - 8 - GUTTER);
+  return Math.min(Math.max(part, 0), 1) * maxFreq;
+}
+chart.onpointerdown = (e) => {
+  if (!maxFreq) return;
+  const freq = pick(e),
+    onLine = cursor !== null && Math.abs(freq - cursor) < maxFreq * 0.05;
+  press = { x: e.clientX, onLine };
+  if (!onLine) cursor = freq;
+};
+chart.onpointermove = (e) => {
+  if (!press || (press.onLine && Math.abs(e.clientX - press.x) < 6)) return;
+  press.onLine = false;
+  cursor = pick(e);
+};
+chart.onpointerup = () => {
+  if (press?.onLine) cursor = null;
+  press = null;
+};
+chart.onpointercancel = () => (press = null);
 // The browser stops the sensor and drops the wake lock on hidden pages.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {

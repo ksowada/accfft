@@ -8,15 +8,20 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <h1>Accelerometer FFT</h1>
-  <p>Live device acceleration and frequency spectrum. Keep this page open while moving the device.</p>
-  <div class="controls"><button id="toggle">Start sensor</button><button id="measure">Measure</button><button id="clear" disabled>Clear</button><span id="status">Waiting to start</span></div>
+  <header><h1>Accelerometer FFT</h1><span id="status">Waiting to start</span></header>
+  <div class="controls"><button id="toggle">Start sensor</button><button id="measure">Measure</button><button id="clear" disabled>Clear</button></div>
+  <!-- The values are also the legend of both charts. -->
   <div class="values">
-    <div class="value"><span>X</span><strong id="vx">—</strong> m/s²</div><div class="value"><span>Y</span><strong id="vy">—</strong> m/s²</div>
-    <div class="value"><span>Z</span><strong id="vz">—</strong> m/s²</div><div class="value"><span>Magnitude</span><strong id="vm">—</strong> m/s²</div>
+    <div class="value"><span><i class="dot x"></i>X m/s²</span><strong id="vx">—</strong></div>
+    <div class="value"><span><i class="dot y"></i>Y m/s²</span><strong id="vy">—</strong></div>
+    <div class="value"><span><i class="dot z"></i>Z m/s²</span><strong id="vz">—</strong></div>
+    <div class="value"><span><i class="dot m"></i>Total m/s²</span><strong id="vm">—</strong></div>
   </div>
-  <section><h2>Acceleration over time <small>— Time (s) × Acceleration (m/s²)</small></h2><div class="legend"><span><i class="dot x"></i>X</span><span><i class="dot y"></i>Y</span><span><i class="dot z"></i>Z</span></div><canvas id="wave"></canvas></section>
-  <section><h2>Frequency spectrum <span id="rate"></span> <small>— Frequency (Hz) × Amplitude (m/s²)</small></h2><div class="legend"><span><i class="dot x"></i>X</span><span><i class="dot y"></i>Y</span><span><i class="dot z"></i>Z</span><span><i class="dot m"></i>Magnitude</span></div><p class="peak">Peak: <strong id="peak">—</strong></p><canvas id="fft"></canvas></section>
+  <section><div class="head"><h2>Acceleration</h2><span id="rate"></span></div><canvas id="wave"></canvas></section>
+  <section><div class="head"><h2 id="title">Spectrum</h2><span><span id="label">Peak</span> <strong id="readout">—</strong></span></div>
+    <canvas id="fft"></canvas>
+    <p class="note">Limit <strong id="limit">—</strong>. Faster vibrations can show as false peaks.</p>
+  </section>
   <script type="module" src="app.js"></script>
 </body>
 </html>
