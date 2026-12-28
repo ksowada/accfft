@@ -1,5 +1,5 @@
-/* Made for phones: everything fits on one screen, the charts share the height
-   that is left. */
+/* Made for phones: the app fits on one screen, the charts share the height that
+   is left. */
 :root {
   color-scheme: dark;
   font:
@@ -9,17 +9,20 @@
   color: #edf1f8;
 }
 body {
+  max-width: 500px;
+  margin: 0 auto;
+  padding: 0 max(10px, env(safe-area-inset-right)) 0
+    max(10px, env(safe-area-inset-left));
+}
+/* The app fills the first screen, the guide follows below. The small viewport
+   height does not change while scrolling, so the charts keep their size. */
+main {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 100dvh;
-  max-width: 500px;
-  margin: 0 auto;
-  padding: max(8px, env(safe-area-inset-top))
-    max(10px, env(safe-area-inset-right))
-    max(8px, env(safe-area-inset-bottom))
-    max(10px, env(safe-area-inset-left));
+  min-height: 100svh;
+  padding: max(8px, env(safe-area-inset-top)) 0 8px;
 }
 header,
 .head {
@@ -133,4 +136,51 @@ canvas {
 }
 .m {
   background: #69d6a5;
+}
+a {
+  color: #69d6a5;
+}
+article {
+  padding-top: 8px;
+  color: #c9d3e6;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+article h2 {
+  font-size: 1.15rem;
+  color: #edf1f8;
+  white-space: normal;
+}
+h3 {
+  margin: 16px 0 0;
+  font-size: 1rem;
+  color: #edf1f8;
+}
+article p,
+article ol,
+article ul {
+  margin: 6px 0;
+}
+article ol,
+article ul {
+  padding-left: 20px;
+}
+details {
+  border-bottom: 1px solid #2b3547;
+}
+summary {
+  padding: 11px 0;
+}
+details p {
+  margin: 0 0 11px;
+}
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+  font-size: 0.86rem;
+}
+footer a {
+  padding: 12px 0;
 }

@@ -4,24 +4,167 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#10131b">
-  <title>Accelerometer FFT</title>
+  <title>Accelerometer FFT – Online Vibration Frequency Meter</title>
+  <meta name="description" content="Measure vibration frequency with your phone: live accelerometer data and FFT spectrum in Hz and rpm. Free online vibration meter, no app to install.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://ardoid.eu/accfft/">
+
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+
+  <!-- Preview when the link is shared. The image needs an absolute URL. -->
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:site_name" content="ardoid.eu">
+  <meta property="og:title" content="Accelerometer FFT – Online Vibration Frequency Meter">
+  <meta property="og:description" content="Measure vibration frequency with your phone: live accelerometer data and FFT spectrum in Hz and rpm. Free online vibration meter, no app to install.">
+  <meta property="og:url" content="https://ardoid.eu/accfft/">
+  <meta property="og:image" content="https://ardoid.eu/accfft/banner.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="675">
+  <meta property="og:image:alt" content="Accelerometer FFT on a phone: acceleration over time and frequency spectrum with the peak in Hz and rpm">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "Accelerometer FFT",
+        "url": "https://ardoid.eu/accfft/",
+        "image": "https://ardoid.eu/accfft/banner.jpg",
+        "inLanguage": "en",
+        "description": "Measure vibration frequency with your phone: live accelerometer data and FFT spectrum in Hz and rpm. Free online vibration meter, no app to install.",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Android, iOS",
+        "browserRequirements": "Requires JavaScript and a device with a motion sensor",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "featureList": [
+          "Live acceleration of the X, Y and Z axis in m/s²",
+          "Frequency spectrum (FFT) of each axis and the total",
+          "Strongest vibration frequency in Hz and rpm",
+          "Averaged 10 second measurement",
+          "Sensor data is processed on the phone and not uploaded"
+        ],
+        "publisher": {
+          "@type": "Organization",
+          "name": "ardoid.eu",
+          "url": "https://ardoid.eu/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "ardoid.eu",
+            "item": "https://ardoid.eu/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Accelerometer FFT",
+            "item": "https://ardoid.eu/accfft/"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
   <link rel="stylesheet" href="styles.css">
+
+  <!-- Matomo: page views only, without cookies, and only on the live site -->
+  <script>
+    if (location.hostname === "ardoid.eu") {
+      const paq = (window._paq = window._paq || []),
+        url = "https://ardoid.eu/matomo/",
+        script = document.createElement("script");
+      paq.push(["disableCookies"]);
+      paq.push(["setTrackerUrl", url + "matomo.php"]);
+      paq.push(["setSiteId", "1"]);
+      paq.push(["trackPageView"]);
+      script.async = true;
+      script.src = url + "matomo.js";
+      document.head.append(script);
+    }
+  </script>
 </head>
 <body>
-  <header><h1>Accelerometer FFT</h1><span id="status">Waiting to start</span></header>
-  <div class="controls"><button id="toggle">Start sensor</button><button id="measure">Measure</button><button id="clear" disabled>Clear</button></div>
-  <!-- The values are also the legend of both charts. -->
-  <div class="values">
-    <div class="value"><span><i class="dot x"></i>X m/s²</span><strong id="vx">—</strong></div>
-    <div class="value"><span><i class="dot y"></i>Y m/s²</span><strong id="vy">—</strong></div>
-    <div class="value"><span><i class="dot z"></i>Z m/s²</span><strong id="vz">—</strong></div>
-    <div class="value"><span><i class="dot m"></i>Total m/s²</span><strong id="vm">—</strong></div>
-  </div>
-  <section><div class="head"><h2>Acceleration</h2><span id="rate"></span></div><canvas id="wave"></canvas></section>
-  <section><div class="head"><h2 id="title">Spectrum</h2><span><span id="label">Peak</span> <strong id="readout">—</strong></span></div>
-    <canvas id="fft"></canvas>
-    <p class="note">Limit <strong id="limit">—</strong>. Faster vibrations can show as false peaks.</p>
-  </section>
+  <main>
+    <header><h1>Accelerometer FFT</h1><span id="status">Waiting to start</span></header>
+    <div class="controls"><button id="toggle">Start sensor</button><button id="measure">Measure</button><button id="clear" disabled>Clear</button></div>
+    <!-- The values are also the legend of both charts. -->
+    <div class="values">
+      <div class="value"><span><i class="dot x"></i>X m/s²</span><strong id="vx">—</strong></div>
+      <div class="value"><span><i class="dot y"></i>Y m/s²</span><strong id="vy">—</strong></div>
+      <div class="value"><span><i class="dot z"></i>Z m/s²</span><strong id="vz">—</strong></div>
+      <div class="value"><span><i class="dot m"></i>Total m/s²</span><strong id="vm">—</strong></div>
+    </div>
+    <section><div class="head"><h2>Acceleration</h2><span id="rate"></span></div><canvas id="wave"></canvas></section>
+    <section><div class="head"><h2 id="title">Spectrum</h2><span><span id="label">Peak</span> <strong id="readout">—</strong></span></div>
+      <canvas id="fft"></canvas>
+      <p class="note">Limit <strong id="limit">—</strong>. Faster vibrations can show as false peaks. <a href="#guide">Guide</a></p>
+    </section>
+  </main>
+  <noscript><p>This app needs JavaScript to read the motion sensor.</p></noscript>
+  <article id="guide">
+    <h2>Measure vibration frequency with your phone</h2>
+    <p>Accelerometer FFT turns your phone into a simple vibration meter. It reads the built-in accelerometer, shows the movement over time and calculates the frequency spectrum, so you can see how fast something vibrates. It runs in the browser, with nothing to install.</p>
+
+    <h3>How to measure</h3>
+    <ol>
+      <li>Press <b>Measure</b> and allow motion access if the browser asks.</li>
+      <li>Within 3 seconds, put the phone flat on the vibrating object and let go.</li>
+      <li>Wait 10 seconds. The averaged spectrum stays on screen, with the strongest frequency above it in Hz and rpm.</li>
+    </ol>
+    <p>For a quick look, press <b>Start sensor</b> and watch the live charts. Tap or drag in the spectrum to read any other frequency.</p>
+
+    <h3>What you can check</h3>
+    <ul>
+      <li><b>Washing machine:</b> a drum spinning at 1200 rpm shows a peak near 20 Hz.</li>
+      <li><b>Fans, motors and pumps:</b> an imbalance shows up at the speed of rotation.</li>
+      <li><b>Floors, tables and machines:</b> tap them and see at which frequency they swing.</li>
+      <li><b>Physics lessons:</b> pendulums, springs and the Fourier transform, live.</li>
+    </ul>
+
+    <h3>Questions</h3>
+    <details>
+      <summary>Which frequencies can a phone measure?</summary>
+      <p>Up to half the sensor rate. Browsers usually deliver about 60 samples per second, so the limit is about 30 Hz or 1800 rpm. The limit of your phone is shown below the spectrum.</p>
+    </details>
+    <details>
+      <summary>Why can a peak be false?</summary>
+      <p>Vibrations above the limit appear at a lower frequency. This is called aliasing. With 60 samples per second, a vibration of 50 Hz shows up as 10 Hz.</p>
+    </details>
+    <details>
+      <summary>How do I convert Hz to rpm?</summary>
+      <p>Multiply by 60: 1 Hz is one turn per second, or 60 rpm. The app shows both values. Some machines vibrate several times per turn, so the peak can be a multiple of the real speed.</p>
+    </details>
+    <details>
+      <summary>What does FFT mean?</summary>
+      <p>FFT stands for fast Fourier transform. It splits a movement into its single frequencies. A steady vibration becomes a clear peak in the spectrum.</p>
+    </details>
+    <details>
+      <summary>Why is no sensor data shown?</summary>
+      <p>The app needs a device with a motion sensor, so it does not work on most computers. On a phone, check that the browser is allowed to use motion sensors, then reload the page.</p>
+    </details>
+    <details>
+      <summary>Is my sensor data uploaded?</summary>
+      <p>No. All sensor data is processed on your phone. Only the visit to this page is counted, without cookies.</p>
+    </details>
+  </article>
+  <footer><a href="https://ardoid.eu/projects/">More tools</a><a href="https://github.com/ksowada/accfft">Source code</a><a href="https://ardoid.eu/contact/">Contact</a><a href="https://ardoid.eu/legal-notice/">Legal notice</a></footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -34,6 +34,8 @@ npm install
 
 `dist/` uses relative URLs, so it can be hosted in any folder of a web server. Opening `index.html` directly from disk does not work.
 
+The canonical link, the preview tags (`og:`) and the structured data in `index.html` contain the public address `https://ardoid.eu/accfft/`. Change them when hosting the app elsewhere. Visits are counted with Matomo, without cookies and only on `ardoid.eu`.
+
 ## Files
 
 | File | Content |
@@ -41,6 +43,7 @@ npm install
 | `index.html` | Page structure |
 | `app.js` | Sensor reading, Fourier transform and charts |
 | `styles.css` | Styling |
+| `public/` | Icons, web app manifest and the preview image `banner.jpg`, copied to `dist/` unchanged |
 | `vite.config.js` | Build configuration |
 
 ## License
