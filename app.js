@@ -1,5 +1,6 @@
 const N = 128,
-  MAX_GAP = 300, // ms without samples after which the buffer starts over
+  MAX_GAP = 100, // ms without samples after which the last value is repeated
+  RESTART_TIME = 2000, // ms without samples after which the sensor is restarted
   WAIT_TIME = 3000, // ms to put the device down before measuring
   MEASURE_TIME = 10000, // ms
   buffer = { x: [], y: [], z: [], t: [] };
@@ -10,6 +11,7 @@ const el = (id) => document.getElementById(id),
   status = el("status");
 let running = false,
   receiving = false, // a sample arrived since the start
+  lastEvent = 0, // time of the last sample or sensor start
   sampleRate = 0,
   measurement = null, // running measurement
   result = null, // finished measurement, shown instead of live data
@@ -143,22 +145,23 @@ function paint(
     ctx.fill();
   });
 }
+// Precalculated, because the spectra are updated with every frame.
+const COS = Array.from({ length: N }, (_, i) => Math.cos((2 * Math.PI * i) / N)),
+  SIN = Array.from({ length: N }, (_, i) => Math.sin((2 * Math.PI * i) / N));
 function fft(values) {
   // Discrete Fourier transform: small fixed window, clear and dependency-free.
   const n = values.length,
     out = [];
   if (n < N) return out;
   const a = values.slice(-N),
-    mean = a.reduce((s, v) => s + v, 0) / N;
+    mean = a.reduce((s, v) => s + v, 0) / N,
+    windowed = a.map((v, t) => (v - mean) * (0.5 - 0.5 * COS[t]));
   for (let k = 0; k < N / 2; k++) {
     let re = 0,
       im = 0;
     for (let t = 0; t < N; t++) {
-      const v =
-          (a[t] - mean) * (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / N)),
-        p = (2 * Math.PI * k * t) / N;
-      re += v * Math.cos(p);
-      im -= v * Math.sin(p);
+      re += windowed[t] * COS[(k * t) % N];
+      im -= windowed[t] * SIN[(k * t) % N];
     }
     // N / 4 = N / 2 for a sine, halved again by the Hann window.
     out.push(Math.hypot(re, im) / (N / 4));
@@ -191,6 +194,9 @@ function withoutMean(values) {
   return values.map((v) => v - mean);
 }
 function draw() {
+  // Requested first, so an error in one frame can not stop the charts.
+  requestAnimationFrame(draw);
+  checkSensor();
   updateMeasurement();
   const data = ["x", "y", "z"].map((k) => buffer[k]);
   // A measurement is shown from its start until now, and in full when finished.
@@ -233,7 +239,6 @@ function draw() {
   el("title").textContent = average ? "Average" : "Spectrum";
   showReadout(mag, rate, peak);
   el("limit").textContent = rate ? `${Math.floor(rate / 2)} Hz` : "—";
-  requestAnimationFrame(draw);
 }
 // Total at the picked frequency, or the peak if none is picked.
 function showReadout(mag, rate, peak) {
@@ -273,6 +278,7 @@ function updateMeasurement() {
       recording: true,
       since: performance.now(),
       samples: 0,
+      held: 0, // samples repeated in sensor pauses
       count: 0,
       wave: { data: [[], [], []], times: [] },
       power: ["x", "y", "z"].map(() => Array(N / 2).fill(0)),
@@ -283,12 +289,13 @@ function updateMeasurement() {
     measure.textContent = `Measuring ${Math.floor((time / MEASURE_TIME) * 100)}%`;
   } else finishMeasurement();
 }
-function recordSample(now) {
+function recordSample(now, held) {
   const m = measurement,
     time = now - m.since;
   if (time > MEASURE_TIME) return;
   m.wave.times.push(time / 1000);
   ["x", "y", "z"].forEach((k, i) => m.wave.data[i].push(buffer[k].at(-1)));
+  if (held) m.held++;
   if (!m.samples++) m.first = now;
   m.last = now;
   // One spectrum per half window, so every sample is used evenly.
@@ -309,12 +316,15 @@ function showAverageInfo(rate, time) {
 }
 function finishMeasurement() {
   const m = measurement;
-  if (!m.average) {
+  if (!m.average || m.held > m.samples / 2) {
     stop("Not enough sensor data to measure");
     return;
   }
   result = { wave: m.wave, ...m.average };
-  stop("Measurement finished");
+  const paused = (m.held / result.rate).toFixed(1);
+  stop(
+    m.held ? `Finished, sensor paused ${paused} s` : "Measurement finished",
+  );
   showAverageInfo(result.rate, MEASURE_TIME);
 }
 function cancelMeasurement(message) {
@@ -329,22 +339,23 @@ function clearSamples() {
   el("rate").textContent = "";
 }
 function motion(e) {
-  const a = e.accelerationIncludingGravity || e.acceleration;
+  const a = e.accelerationIncludingGravity || e.acceleration,
+    now = performance.now();
   if (!a || ![a.x, a.y, a.z].every(Number.isFinite)) return;
+  lastEvent = now;
   ["x", "y", "z"].forEach((k) => (el("v" + k).textContent = a[k].toFixed(2)));
   el("vm").textContent = Math.hypot(a.x, a.y, a.z).toFixed(2);
   if (!receiving && !measurement) status.textContent = "Reading live sensor";
   receiving = true;
   if (measurement?.hold) return;
-  const now = performance.now();
-  if (now - buffer.t.at(-1) > MAX_GAP) {
-    clearSamples();
-    if (measurement?.recording) cancelMeasurement("Measurement interrupted");
-  }
+  fillGap(now);
+  addSample(now, [a.x, a.y, a.z]);
+}
+function addSample(now, values, held = false) {
   buffer.t.push(now);
   if (buffer.t.length > N) buffer.t.shift();
-  ["x", "y", "z"].forEach((k) => {
-    buffer[k].push(a[k]);
+  ["x", "y", "z"].forEach((k, i) => {
+    buffer[k].push(values[i]);
     if (buffer[k].length > N) buffer[k].shift();
   });
   const time = now - buffer.t[0];
@@ -354,7 +365,34 @@ function motion(e) {
       el("rate").textContent =
         `~${sampleRate.toFixed(0)} Hz, ${(N / sampleRate) | 0} s window`;
   }
-  if (measurement?.recording) recordSample(now);
+  if (measurement?.recording) recordSample(now, held);
+}
+// Phones can pause the sensor, for example while they lie still. The last value
+// is repeated at the usual rate, so the charts continue and frequencies stay right.
+function fillGap(now) {
+  const t = buffer.t,
+    gap = now - t.at(-1);
+  if (t.length < 2 || !(gap > MAX_GAP)) return;
+  // The median is the usual interval, whatever single delays there were.
+  const intervals = t.slice(1).map((v, i) => v - t[i]).sort((a, b) => a - b),
+    interval = Math.max(intervals[intervals.length >> 1], 2);
+  if (gap < interval * 4) return;
+  const missing = Math.round(gap / interval) - 1,
+    values = ["x", "y", "z"].map((k) => buffer[k].at(-1)),
+    // Older samples would leave the buffer at once, only a recording needs them.
+    count = measurement?.recording ? missing : Math.min(missing, N);
+  for (let i = count; i > 0; i--) addSample(now - i * interval, values, true);
+}
+function checkSensor() {
+  if (!running) return;
+  const now = performance.now();
+  fillGap(now);
+  if (now - lastEvent < RESTART_TIME) return;
+  lastEvent = now;
+  receiving = false;
+  window.removeEventListener("devicemotion", motion);
+  window.addEventListener("devicemotion", motion);
+  if (!measurement) status.textContent = "Waiting for sensor data";
 }
 async function keepScreenOn() {
   if (!navigator.wakeLock || (wakeLock && !wakeLock.released)) return;
@@ -377,6 +415,7 @@ async function start() {
     clearSamples();
     window.addEventListener("devicemotion", motion);
     running = true;
+    lastEvent = performance.now();
     receiving = false;
     toggle.textContent = "Stop sensor";
     clear.disabled = false;
