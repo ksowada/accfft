@@ -39,6 +39,10 @@ button {
 button:disabled {
   opacity: 0.55;
 }
+#measure {
+  min-width: 9.5em; /* keeps its size while the progress text changes */
+  font-variant-numeric: tabular-nums;
+}
 #status {
   color: #aeb8ca;
   font-size: 0.9rem;

@@ -9,6 +9,8 @@ It is built for mobile phones. It can show frequencies of vibrations.
 
 Open the app on a phone, press **Start sensor** and allow motion access if the browser asks. Browsers only provide sensor data on secure pages (HTTPS or localhost).
 
+For a steady reading, press **Measure** and put the phone down. After 3 seconds the app records for 10 seconds, averages the spectra and keeps the result on screen. The button shows the progress; press it again to cancel.
+
 ## Development
 
 The app is plain HTML, CSS and JavaScript, built with [Vite](https://vite.dev). It needs Node.js and npm.

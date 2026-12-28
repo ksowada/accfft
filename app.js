@@ -1,12 +1,19 @@
 const N = 128,
   MAX_GAP = 300, // ms without samples after which the buffer starts over
+  WAIT_TIME = 3000, // ms to put the device down before measuring
+  MEASURE_TIME = 10000, // ms
   buffer = { x: [], y: [], z: [], t: [] };
 const el = (id) => document.getElementById(id),
   toggle = el("toggle"),
+  measure = el("measure"),
   clear = el("clear"),
   status = el("status");
 let running = false,
-  sampleRate = 0;
+  receiving = false, // a sample arrived since the start
+  sampleRate = 0,
+  measurement = null, // running measurement
+  result = null, // finished measurement, shown instead of live data
+  wakeLock = null;
 const colors = { x: "#ff7272", y: "#70a7ff", z: "#f6d365", m: "#69d6a5" };
 function resize(canvas) {
   const d = devicePixelRatio || 1,
@@ -52,6 +59,12 @@ function paint(canvas, series, labels, maxFreq = 0) {
     });
     ctx.stroke();
   });
+  if (!maxFreq) {
+    ctx.fillStyle = "#9eacc2";
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.textBaseline = "top";
+    ctx.fillText(`±${(max / 0.88).toFixed(2)} m/s²`, 4, 4);
+  }
 }
 function paintFrequencyAxis(ctx, w, h, maxFreq) {
   const step = [1, 2, 5, 10, 20, 50, 100].find((s) => maxFreq / s <= 7) || 200;
@@ -95,7 +108,7 @@ function fft(values) {
 }
 // Strongest frequency. A sine between two bins is spread over both, so
 // position and height are corrected with the known shape of the Hann window.
-function findPeak(spectrum) {
+function findPeak(spectrum, rate) {
   let k = 1;
   for (let i = 2; i < spectrum.length; i++) if (spectrum[i] > spectrum[k]) k = i;
   if (!(spectrum[k] >= 0.005)) return null;
@@ -105,38 +118,111 @@ function findPeak(spectrum) {
     d = Math.max(0, (2 * ratio - 1) / (ratio + 1)),
     loss = d ? Math.sin(Math.PI * d) / (Math.PI * d * (1 - d * d)) : 1;
   return {
-    freq: ((k + (right > left ? d : -d)) * sampleRate) / N,
+    freq: ((k + (right > left ? d : -d)) * rate) / N,
     amplitude: spectrum[k] / loss,
   };
 }
+function withoutMean(values) {
+  const mean = values.reduce((s, v) => s + v, 0) / values.length;
+  return values.map((v) => v - mean);
+}
 function draw() {
+  updateMeasurement();
   const data = ["x", "y", "z"].map((k) => buffer[k]);
-  paint(el("wave"), data, ["x", "y", "z"]);
-  const [x, y, z] = data.map(fft),
+  // Gravity is constant, so removing the mean leaves the vibration.
+  paint(el("wave"), data.map(withoutMean), ["x", "y", "z"]);
+  const [x, y, z] = result ? result.spectra : data.map(fft),
+    rate = result ? result.rate : sampleRate,
     // Combining the spectra keeps gravity from distorting the frequencies.
     mag = x.map((v, i) => Math.hypot(v, y[i], z[i])),
-    peak = findPeak(mag);
+    peak = findPeak(mag, rate);
   paint(
     el("fft"),
     [x, y, z, mag],
     ["x", "y", "z", "m"],
-    mag.length ? ((N / 2 - 1) * sampleRate) / N : 0,
+    mag.length ? ((N / 2 - 1) * rate) / N : 0,
   );
   el("peak").textContent = peak
     ? `${peak.freq.toFixed(1)} Hz (${peak.amplitude.toFixed(2)} m/s²)`
     : "—";
   requestAnimationFrame(draw);
 }
+// Wait until the device is put down, then record and average the spectra.
+async function startMeasurement() {
+  measure.disabled = true;
+  const ready = running || (await start());
+  measure.disabled = false;
+  if (!ready) return;
+  clearSamples();
+  measurement = { recording: false, since: performance.now() };
+  status.textContent = "Put the device down";
+}
+function updateMeasurement() {
+  if (!measurement) return;
+  const time = performance.now() - measurement.since;
+  if (!measurement.recording) {
+    if (time < WAIT_TIME) {
+      measure.textContent = `Starts in ${Math.ceil((WAIT_TIME - time) / 1000)} s`;
+      return;
+    }
+    clearSamples();
+    measurement = {
+      recording: true,
+      since: performance.now(),
+      samples: 0,
+      count: 0,
+      power: ["x", "y", "z"].map(() => Array(N / 2).fill(0)),
+    };
+    measure.textContent = "Measuring 0%";
+    status.textContent = "Do not touch the device";
+  } else if (time < MEASURE_TIME) {
+    measure.textContent = `Measuring ${Math.floor((time / MEASURE_TIME) * 100)}%`;
+  } else finishMeasurement();
+}
+function recordSample(now) {
+  const m = measurement;
+  if (!m.samples++) m.first = now;
+  m.last = now;
+  // One spectrum per half window, so every sample is used evenly.
+  if (m.samples < N || (m.samples - N) % (N / 2)) return;
+  ["x", "y", "z"].forEach((k, i) =>
+    fft(buffer[k]).forEach((v, bin) => (m.power[i][bin] += v * v)),
+  );
+  m.count++;
+}
+function finishMeasurement() {
+  const m = measurement;
+  if (!m.count) {
+    stop("Not enough sensor data to measure");
+    return;
+  }
+  result = {
+    spectra: m.power.map((p) => p.map((v) => Math.sqrt(v / m.count))),
+    rate: ((m.samples - 1) * 1000) / (m.last - m.first),
+  };
+  stop("Measurement finished");
+  el("rate").textContent =
+    `(~${result.rate.toFixed(0)} Hz, ${MEASURE_TIME / 1000}s average)`;
+}
+function cancelMeasurement(message) {
+  measurement = null;
+  measure.textContent = "Measure";
+  if (message) status.textContent = message;
+}
 function clearSamples() {
   Object.values(buffer).forEach((a) => a.splice(0));
   sampleRate = 0;
+  result = null;
   el("rate").textContent = "";
 }
 function motion(e) {
   const a = e.accelerationIncludingGravity || e.acceleration;
   if (!a || ![a.x, a.y, a.z].every(Number.isFinite)) return;
   const now = performance.now();
-  if (now - buffer.t.at(-1) > MAX_GAP) clearSamples();
+  if (now - buffer.t.at(-1) > MAX_GAP) {
+    clearSamples();
+    if (measurement?.recording) cancelMeasurement("Measurement interrupted");
+  }
   buffer.t.push(now);
   if (buffer.t.length > N) buffer.t.shift();
   ["x", "y", "z"].forEach((k) => {
@@ -151,7 +237,19 @@ function motion(e) {
     el("rate").textContent =
       `(~${sampleRate.toFixed(0)} Hz, ${(N / sampleRate) | 0}s window)`;
   }
-  status.textContent = "Reading live sensor";
+  if (measurement?.recording) recordSample(now);
+  if (!receiving && !measurement) status.textContent = "Reading live sensor";
+  receiving = true;
+}
+async function keepScreenOn() {
+  if (!navigator.wakeLock || (wakeLock && !wakeLock.released)) return;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (running) wakeLock = lock;
+    else lock.release();
+  } catch {
+    // Not essential, for example refused in battery saver mode.
+  }
 }
 async function start() {
   try {
@@ -164,23 +262,41 @@ async function start() {
     clearSamples();
     window.addEventListener("devicemotion", motion);
     running = true;
+    receiving = false;
     toggle.textContent = "Stop sensor";
     clear.disabled = false;
     status.textContent = "Sensor started — move the device";
+    keepScreenOn();
+    return true;
   } catch (e) {
     status.textContent = e.message || "Could not start the sensor.";
+    return false;
   }
 }
+function stop(message) {
+  window.removeEventListener("devicemotion", motion);
+  running = false;
+  toggle.textContent = "Start sensor";
+  cancelMeasurement(message);
+  wakeLock?.release();
+  wakeLock = null;
+}
 toggle.onclick = () => {
-  if (running) {
-    window.removeEventListener("devicemotion", motion);
-    running = false;
-    toggle.textContent = "Start sensor";
-    status.textContent = "Sensor paused";
-  } else start();
+  if (running) stop("Sensor paused");
+  else start();
+};
+measure.onclick = () => {
+  if (measurement) cancelMeasurement("Measurement cancelled");
+  else startMeasurement();
 };
 clear.onclick = () => {
+  cancelMeasurement("Samples cleared");
   clearSamples();
-  status.textContent = "Samples cleared";
 };
+// The browser stops the sensor and drops the wake lock on hidden pages.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (measurement) cancelMeasurement("Measurement interrupted");
+  } else if (running) keepScreenOn();
+});
 draw();
