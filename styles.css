@@ -86,6 +86,13 @@ canvas {
   font-size: 0.8rem;
   color: #b9c4d8;
 }
+.peak {
+  margin: 6px 0;
+}
+.peak strong {
+  color: #edf1f8;
+  font-variant-numeric: tabular-nums;
+}
 .dot {
   display: inline-block;
   width: 9px;
