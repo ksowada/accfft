@@ -69,6 +69,32 @@ button {
 button:disabled {
   opacity: 0.55;
 }
+/* Small switch in the chart heading, so it takes no extra height. */
+#only {
+  position: relative;
+  min-height: 0;
+  margin-right: auto;
+  padding: 0 8px;
+  border: 1px solid #69d6a5;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 17px;
+}
+#only::after {
+  content: "";
+  position: absolute;
+  inset: -12px -6px; /* larger area to tap */
+}
+#only[aria-pressed="false"] {
+  background: none;
+  border-color: #5a6a88;
+  color: #aeb8ca;
+}
+/* Directions that are not in the charts lose their legend colour. */
+main:has(#only[aria-pressed="true"]) .dot:not(.m) {
+  background: #3a465c;
+}
 .values {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr 1.25fr;
@@ -183,4 +209,7 @@ footer {
 }
 footer a {
   padding: 12px 0;
+}
+#rate:not(:empty)::before {
+  content: " · ";
 }

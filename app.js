@@ -10,6 +10,7 @@ const el = (id) => document.getElementById(id),
   toggle = el("toggle"),
   measure = el("measure"),
   clear = el("clear"),
+  only = el("only"),
   status = el("status");
 let running = false,
   receiving = false, // a sample arrived since the start
@@ -20,7 +21,13 @@ let running = false,
   result = null, // finished measurement, shown instead of live data
   wakeLock = null,
   cursor = null, // frequency picked in the spectrum
-  maxFreq = 0; // right end of the spectrum
+  maxFreq = 0, // right end of the spectrum
+  totalOnly = true; // hide the single directions in both charts
+try {
+  totalOnly = localStorage.getItem("accfft-total-only") !== "false";
+} catch {
+  // Storage can be blocked, then the choice is not remembered.
+}
 const colors = { x: "#ff7272", y: "#70a7ff", z: "#f6d365", m: "#69d6a5" };
 const GUTTER = 38, // space for the labels of the vertical axis
   TOP = 24, // space for its unit
@@ -87,13 +94,13 @@ function ticks({ min, max, step }) {
 }
 // axis: { min, max, unit } of the horizontal axis.
 // positions: place of each value on that axis.
-// spectrum: values start at zero. live: move the vertical scale smoothly.
+// fromZero: values are never negative. live: move the vertical scale smoothly.
 // marks: points { x, y } to highlight. cursor: position of a vertical line.
 function paint(
   canvas,
   series,
   labels,
-  { axis, positions, spectrum, live, marks = [], cursor = null },
+  { axis, positions, fromZero, live, marks = [], cursor = null },
 ) {
   const r = resize(canvas),
     ctx = canvas.getContext("2d"),
@@ -104,7 +111,7 @@ function paint(
   if (!live || positions.length < 2) delete scales[canvas.id];
   // Without data the spectrum has no known range, the waveform always has one.
   if (!(axis.max > axis.min)) return;
-  const lo = spectrum ? 0 : Math.min(...all, -0.1),
+  const lo = fromZero ? 0 : Math.min(...all, -0.1),
     hi = Math.max(...all, 0.1),
     scale = live
       ? smoothScale(canvas.id, lo, hi, bottom - TOP)
@@ -280,13 +287,15 @@ function draw() {
       Math.hypot(v, vibration[1][i], vibration[2][i]),
     );
   // The total is drawn first, so it does not cover the single directions.
-  paint(el("wave"), [total, ...vibration], ["m", "x", "y", "z"], {
+  const waves = totalOnly ? [total] : [total, ...vibration];
+  paint(el("wave"), waves, ["m", "x", "y", "z"], {
     axis: {
       min: wave ? 0 : -WAVE_TIME / 1000,
       max: wave ? MEASURE_TIME / 1000 : 0,
       unit: "s",
     },
     positions: times,
+    fromZero: totalOnly,
     live: !result,
   });
   // While measuring, the spectrum is the average from the start until now.
@@ -297,10 +306,11 @@ function draw() {
     mag = x.map((v, i) => Math.hypot(v, y[i], z[i])),
     peak = findPeak(mag, rate);
   maxFreq = mag.length ? ((N / 2 - 1) * rate) / N : 0;
-  paint(el("fft"), [x, y, z, mag], ["x", "y", "z", "m"], {
+  const spectra = totalOnly ? [mag] : [x, y, z, mag];
+  paint(el("fft"), spectra, totalOnly ? ["m"] : ["x", "y", "z", "m"], {
     axis: { min: 0, max: maxFreq, unit: "Hz" },
     positions: mag.map((v, i) => (i * rate) / N),
-    spectrum: true,
+    fromZero: true,
     live: !result,
     marks: peak ? [{ x: (peak.bin * rate) / N, y: mag[peak.bin] }] : [],
     cursor: cursor === null ? null : Math.min(cursor, maxFreq),
@@ -526,6 +536,19 @@ clear.onclick = () => {
   cancelMeasurement("Samples cleared");
   clearSamples();
 };
+function showTotalOnly() {
+  only.setAttribute("aria-pressed", totalOnly);
+}
+only.onclick = () => {
+  totalOnly = !totalOnly;
+  showTotalOnly();
+  try {
+    localStorage.setItem("accfft-total-only", totalOnly);
+  } catch {
+    // See above.
+  }
+};
+showTotalOnly();
 // Tap or drag in the spectrum to read a frequency, tap the line to remove it.
 const chart = el("fft");
 let press = null; // where the finger went down, and whether on the line
