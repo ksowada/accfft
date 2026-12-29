@@ -13,6 +13,7 @@ let running = false,
   receiving = false, // a sample arrived since the start
   lastEvent = 0, // time of the last sample or sensor start
   sampleRate = 0,
+  liveCache = null, // spectra of the live window, until the next sample
   measurement = null, // running measurement
   result = null, // finished measurement, shown instead of live data
   wakeLock = null,
@@ -164,28 +165,77 @@ function paint(
   });
   ctx.restore();
 }
-// Precalculated, because the spectra are updated with every frame.
+// Samples arrive at slightly uneven times, but the Fourier transform needs even
+// steps. Cubic curves through the samples give the values in between.
+function resample(times, values) {
+  const n = times.length,
+    step = (times[n - 1] - times[0]) / (n - 1);
+  if (!(step > 0)) return values.slice();
+  const slope = (a, b) =>
+    times[b] > times[a] ? (values[b] - values[a]) / (times[b] - times[a]) : 0;
+  let i = 0;
+  return values.map((_, k) => {
+    const t = times[0] + k * step;
+    while (i < n - 2 && times[i + 1] <= t) i++;
+    const width = times[i + 1] - times[i];
+    if (!(width > 0)) return values[i];
+    const u = Math.min((t - times[i]) / width, 1),
+      v = 1 - u,
+      from = slope(Math.max(i - 1, 0), i + 1) * width,
+      to = slope(i, Math.min(i + 2, n - 1)) * width;
+    return (
+      v * v * ((1 + 2 * u) * values[i] + u * from) +
+      u * u * ((1 + 2 * v) * values[i + 1] - v * to)
+    );
+  });
+}
 const COS = Array.from({ length: N }, (_, i) => Math.cos((2 * Math.PI * i) / N)),
   SIN = Array.from({ length: N }, (_, i) => Math.sin((2 * Math.PI * i) / N));
+// Amplitude of each frequency in N evenly spaced values, N is a power of two.
 function fft(values) {
-  // Discrete Fourier transform: small fixed window, clear and dependency-free.
-  const n = values.length,
-    out = [];
-  if (n < N) return out;
-  const a = values.slice(-N),
-    mean = a.reduce((s, v) => s + v, 0) / N,
-    windowed = a.map((v, t) => (v - mean) * (0.5 - 0.5 * COS[t]));
-  for (let k = 0; k < N / 2; k++) {
-    let re = 0,
-      im = 0;
-    for (let t = 0; t < N; t++) {
-      re += windowed[t] * COS[(k * t) % N];
-      im -= windowed[t] * SIN[(k * t) % N];
-    }
-    // N / 4 = N / 2 for a sine, halved again by the Hann window.
-    out.push(Math.hypot(re, im) / (N / 4));
+  const mean = values.reduce((s, v) => s + v, 0) / N,
+    re = new Float64Array(N),
+    im = new Float64Array(N);
+  // Hann window, stored in bit-reversed order.
+  for (let t = 0, r = 0; t < N; t++) {
+    re[r] = (values[t] - mean) * (0.5 - 0.5 * COS[t]);
+    let bit = N >> 1;
+    for (; r & bit; bit >>= 1) r ^= bit;
+    r |= bit;
   }
-  return out;
+  // Combine pairs of short transforms into longer ones.
+  for (let half = 1; half < N; half *= 2)
+    for (let start = 0; start < N; start += 2 * half)
+      for (let k = 0; k < half; k++) {
+        const a = start + k,
+          b = a + half,
+          c = COS[(k * N) / (2 * half)],
+          s = SIN[(k * N) / (2 * half)],
+          x = re[b] * c + im[b] * s,
+          y = im[b] * c - re[b] * s;
+        re[b] = re[a] - x;
+        im[b] = im[a] - y;
+        re[a] += x;
+        im[a] += y;
+      }
+  // N / 4 = N / 2 for a sine, halved again by the Hann window.
+  return Array.from({ length: N / 2 }, (_, k) => Math.hypot(re[k], im[k]) / (N / 4));
+}
+// Spectra of the live window, calculated only when there are new samples.
+function liveSpectra() {
+  liveCache ??= ["x", "y", "z"].map((k) =>
+    buffer.t.length < N ? [] : fft(resample(buffer.t, buffer[k])),
+  );
+  return liveCache;
+}
+// Average spectrum of a recording, from windows that overlap by half.
+function averageSpectrum(times, values) {
+  const even = resample(times, values),
+    power = Array(N / 2).fill(0);
+  let count = 0;
+  for (let end = N; end <= even.length; end += N / 2, count++)
+    fft(even.slice(end - N, end)).forEach((v, bin) => (power[bin] += v * v));
+  return power.map((p) => Math.sqrt(p / count));
 }
 // Strongest frequency. A sine between two bins is spread over both, so
 // position and height are corrected with the known shape of the Hann window.
@@ -241,7 +291,7 @@ function draw() {
   });
   // While measuring, the spectrum is the average from the start until now.
   const average = result || measurement?.average,
-    [x, y, z] = average ? average.spectra : data.map(fft),
+    [x, y, z] = average ? average.spectra : liveSpectra(),
     rate = average ? average.rate : sampleRate,
     // Combining the spectra keeps gravity from distorting the frequencies.
     mag = x.map((v, i) => Math.hypot(v, y[i], z[i])),
@@ -298,9 +348,7 @@ function updateMeasurement() {
       since: performance.now(),
       samples: 0,
       held: 0, // samples repeated in sensor pauses
-      count: 0,
       wave: { data: [[], [], []], times: [] },
-      power: ["x", "y", "z"].map(() => Array(N / 2).fill(0)),
     };
     measure.textContent = "Measuring 0%";
     status.textContent = "Do not touch the device";
@@ -311,20 +359,18 @@ function updateMeasurement() {
 function recordSample(now, held) {
   const m = measurement,
     time = now - m.since;
-  if (time > MEASURE_TIME) return;
+  // The first event can be slightly older than the start.
+  if (time < 0 || time > MEASURE_TIME) return;
   m.wave.times.push(time / 1000);
   ["x", "y", "z"].forEach((k, i) => m.wave.data[i].push(buffer[k].at(-1)));
   if (held) m.held++;
   if (!m.samples++) m.first = now;
   m.last = now;
-  // One spectrum per half window, so every sample is used evenly.
+  // Updated every half window. All samples so far share one time grid, so every
+  // window has the same frequencies.
   if (m.samples < N || (m.samples - N) % (N / 2)) return;
-  ["x", "y", "z"].forEach((k, i) =>
-    fft(buffer[k]).forEach((v, bin) => (m.power[i][bin] += v * v)),
-  );
-  m.count++;
   m.average = {
-    spectra: m.power.map((p) => p.map((v) => Math.sqrt(v / m.count))),
+    spectra: m.wave.data.map((values) => averageSpectrum(m.wave.times, values)),
     rate: ((m.samples - 1) * 1000) / (m.last - m.first),
   };
   showAverageInfo(m.average.rate, time);
@@ -354,8 +400,16 @@ function cancelMeasurement(message) {
 function clearSamples() {
   Object.values(buffer).forEach((a) => a.splice(0));
   sampleRate = 0;
+  liveCache = null;
   result = null;
   el("rate").textContent = "";
+}
+// Time of the event itself, because a busy page handles it later. The current
+// time replaces timestamps that are unusable or not after the last sample.
+function eventTime(e, now) {
+  const time = e.timeStamp,
+    last = buffer.t.at(-1) ?? -Infinity;
+  return time > last && time <= now && now - time < 1000 ? time : now;
 }
 function motion(e) {
   const a = e.accelerationIncludingGravity || e.acceleration,
@@ -367,10 +421,12 @@ function motion(e) {
   if (!receiving && !measurement) status.textContent = "Reading live sensor";
   receiving = true;
   if (measurement?.hold) return;
-  fillGap(now);
-  addSample(now, [a.x, a.y, a.z]);
+  const time = eventTime(e, now);
+  fillGap(time);
+  addSample(time, [a.x, a.y, a.z]);
 }
 function addSample(now, values, held = false) {
+  liveCache = null;
   buffer.t.push(now);
   if (buffer.t.length > N) buffer.t.shift();
   ["x", "y", "z"].forEach((k, i) => {
