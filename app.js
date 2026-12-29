@@ -3,7 +3,9 @@ const N = 128,
   RESTART_TIME = 2000, // ms without samples after which the sensor is restarted
   WAIT_TIME = 3000, // ms to put the device down before measuring
   MEASURE_TIME = 10000, // ms
-  buffer = { x: [], y: [], z: [], t: [] };
+  WAVE_TIME = 2000, // ms shown in the live waveform
+  buffer = { x: [], y: [], z: [], t: [] }, // last N samples, for the spectrum
+  recent = { x: [], y: [], z: [], t: [] }; // last WAVE_TIME, for the waveform
 const el = (id) => document.getElementById(id),
   toggle = el("toggle"),
   measure = el("measure"),
@@ -99,11 +101,9 @@ function paint(
     bottom = r.height - BOTTOM,
     all = series.flat();
   ctx.clearRect(0, 0, r.width, r.height);
-  if (positions.length < 2) {
-    delete scales[canvas.id];
-    return;
-  }
-  if (!live) delete scales[canvas.id];
+  if (!live || positions.length < 2) delete scales[canvas.id];
+  // Without data the spectrum has no known range, the waveform always has one.
+  if (!(axis.max > axis.min)) return;
   const lo = spectrum ? 0 : Math.min(...all, -0.1),
     hi = Math.max(...all, 0.1),
     scale = live
@@ -267,23 +267,23 @@ function draw() {
   requestAnimationFrame(draw);
   checkSensor();
   updateMeasurement();
-  const data = ["x", "y", "z"].map((k) => buffer[k]);
-  // A measurement is shown from its start until now, and in full when finished.
-  // Live data is a moving window that ends now, at 0 s.
-  const wave = result?.wave || measurement?.wave,
+  // A finished measurement is shown in full. Live data, also while measuring,
+  // moves from right to left through a fixed window that ends now, at 0 s.
+  const wave = result?.wave,
+    data = wave ? wave.data : ["x", "y", "z"].map((k) => recent[k]),
     times = wave
       ? wave.times
-      : buffer.t.map((t) => (t - buffer.t.at(-1)) / 1000);
+      : recent.t.map((t) => (t - recent.t.at(-1)) / 1000);
   // Gravity is constant, so removing the mean leaves the vibration.
-  const vibration = (wave ? wave.data : data).map(withoutMean),
+  const vibration = data.map(withoutMean),
     total = vibration[0].map((v, i) =>
       Math.hypot(v, vibration[1][i], vibration[2][i]),
     );
   // The total is drawn first, so it does not cover the single directions.
   paint(el("wave"), [total, ...vibration], ["m", "x", "y", "z"], {
     axis: {
-      min: wave ? 0 : times[0],
-      max: result ? MEASURE_TIME / 1000 : times.at(-1),
+      min: wave ? 0 : -WAVE_TIME / 1000,
+      max: wave ? MEASURE_TIME / 1000 : 0,
       unit: "s",
     },
     positions: times,
@@ -398,7 +398,7 @@ function cancelMeasurement(message) {
   if (message) status.textContent = message;
 }
 function clearSamples() {
-  Object.values(buffer).forEach((a) => a.splice(0));
+  [buffer, recent].forEach((b) => Object.values(b).forEach((a) => a.splice(0)));
   sampleRate = 0;
   liveCache = null;
   result = null;
@@ -432,13 +432,17 @@ function addSample(now, values, held = false) {
   ["x", "y", "z"].forEach((k, i) => {
     buffer[k].push(values[i]);
     if (buffer[k].length > N) buffer[k].shift();
+    recent[k].push(values[i]);
   });
+  recent.t.push(now);
+  // One older sample is kept, so the curves reach the left edge.
+  while (recent.t[1] <= now - WAVE_TIME)
+    Object.values(recent).forEach((a) => a.shift());
   const time = now - buffer.t[0];
   if (time > 0) {
     sampleRate = ((buffer.t.length - 1) * 1000) / time;
     if (!measurement?.average)
-      el("rate").textContent =
-        `~${sampleRate.toFixed(0)} Hz, ${(N / sampleRate) | 0} s window`;
+      el("rate").textContent = `~${sampleRate.toFixed(0)} Hz`;
   }
   if (measurement?.recording) recordSample(now, held);
 }
