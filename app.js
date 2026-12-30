@@ -244,12 +244,29 @@ function averageSpectrum(times, values) {
     fft(even.slice(end - N, end)).forEach((v, bin) => (power[bin] += v * v));
   return power.map((p) => Math.sqrt(p / count));
 }
-// Strongest frequency. A sine between two bins is spread over both, so
+const median = (list) => list.sort((a, b) => a - b)[list.length >> 1] ?? 0;
+// Whether a bin is a peak that stands out from the noise on both sides of it.
+// limit: how many times higher than the noise it has to be.
+function standsOut(spectrum, k, limit) {
+  const v = spectrum[k];
+  if (v < 0.005 || (k > 1 && v < spectrum[k - 1]) || v < spectrum[k + 1])
+    return false;
+  // The two nearest bins on each side belong to the peak itself.
+  const below = spectrum.slice(Math.max(1, k - 6), Math.max(1, k - 2)),
+    above = spectrum.slice(k + 3, k + 7),
+    noise = Math.max(median(below), median(above));
+  // Slow drift rises towards 0 Hz, where there is no lower side to compare.
+  if (!below.length) return v > noise * limit * 2.5;
+  // A changing speed makes a wide hump, which is far above the usual level.
+  return v > noise * limit || v > median(spectrum.slice(1)) * 12;
+}
+// Strongest frequency that is not just noise. A sine between two bins is spread over both, so
 // position and height are corrected with the known shape of the Hann window.
-function findPeak(spectrum, rate) {
-  let k = 1;
-  for (let i = 2; i < spectrum.length; i++) if (spectrum[i] > spectrum[k]) k = i;
-  if (!(spectrum[k] >= 0.005)) return null;
+function findPeak(spectrum, rate, limit) {
+  let k = 0;
+  for (let i = 1; i < spectrum.length; i++)
+    if ((!k || spectrum[i] > spectrum[k]) && standsOut(spectrum, i, limit)) k = i;
+  if (!k) return null;
   const left = k > 1 ? spectrum[k - 1] : 0,
     right = spectrum[k + 1] || 0,
     ratio = Math.max(left, right) / spectrum[k],
@@ -269,6 +286,25 @@ function withoutMean(values) {
   const mean = values.reduce((s, v) => s + v, 0) / values.length;
   return values.map((v) => v - mean);
 }
+let direction = [0.5, 0.6, 0.62]; // of the strongest vibration
+// Movement along the direction of the strongest vibration. Unlike the length of
+// the vector it has a sign, so the curve keeps the frequency of the vibration.
+function alongStrongest(vibration) {
+  const cov = vibration.map((a) =>
+    vibration.map((b) => a.reduce((s, v, i) => s + v * b[i], 0)),
+  );
+  // Power iteration. Starting from the last direction keeps the sign, so the
+  // live curve does not flip.
+  for (let i = 0; i < 20; i++) {
+    const next = cov.map((row) => row.reduce((s, c, k) => s + c * direction[k], 0)),
+      length = Math.hypot(...next);
+    if (!(length > 0)) break;
+    direction = next.map((v) => v / length);
+  }
+  return vibration[0].map((_, i) =>
+    vibration.reduce((s, a, k) => s + a[i] * direction[k], 0),
+  );
+}
 function draw() {
   // Requested first, so an error in one frame can not stop the charts.
   requestAnimationFrame(draw);
@@ -283,9 +319,7 @@ function draw() {
       : recent.t.map((t) => (t - recent.t.at(-1)) / 1000);
   // Gravity is constant, so removing the mean leaves the vibration.
   const vibration = data.map(withoutMean),
-    total = vibration[0].map((v, i) =>
-      Math.hypot(v, vibration[1][i], vibration[2][i]),
-    );
+    total = alongStrongest(vibration);
   // The total is drawn first, so it does not cover the single directions.
   const waves = totalOnly ? [total] : [total, ...vibration];
   paint(el("wave"), waves, ["m", "x", "y", "z"], {
@@ -295,7 +329,6 @@ function draw() {
       unit: "s",
     },
     positions: times,
-    fromZero: totalOnly,
     live: !result,
   });
   // While measuring, the spectrum is the average from the start until now.
@@ -304,7 +337,8 @@ function draw() {
     rate = average ? average.rate : sampleRate,
     // Combining the spectra keeps gravity from distorting the frequencies.
     mag = x.map((v, i) => Math.hypot(v, y[i], z[i])),
-    peak = findPeak(mag, rate);
+    // The average of a finished measurement has much less random noise.
+    peak = findPeak(mag, rate, result ? 2 : 3);
   maxFreq = mag.length ? ((N / 2 - 1) * rate) / N : 0;
   const spectra = totalOnly ? [mag] : [x, y, z, mag];
   paint(el("fft"), spectra, totalOnly ? ["m"] : ["x", "y", "z", "m"], {
