@@ -10,6 +10,14 @@
   background: #10131b;
   color: #edf1f8;
 }
+/* The page never moves sideways, whatever font or text size the phone uses. */
+html,
+body {
+  overflow-x: hidden; /* for browsers without clip */
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  touch-action: pan-y; /* no zoom, a zoomed page could be moved sideways */
+}
 body {
   max-width: 500px;
   margin: 0 auto;
@@ -103,7 +111,7 @@ main:has(#only[aria-pressed="true"]) .dot:not(.m) {
 }
 .values {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1.25fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr);
   gap: 6px;
 }
 .value,
@@ -120,8 +128,10 @@ section {
 }
 .value > span {
   display: block;
+  overflow: hidden;
   color: #aeb8ca;
   font-size: 0.8rem;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 strong {
@@ -229,7 +239,7 @@ footer a {
   }
   main {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 6px 8px;
   }
   header,
