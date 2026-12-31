@@ -114,7 +114,7 @@
     <section><div class="head"><h2>Acceleration</h2><button id="only" class="switch" aria-pressed="true">Total only</button><button id="zero" class="switch" aria-pressed="true">Zero g</button><span id="rate"></span></div><canvas id="wave"></canvas></section>
     <section><div class="head"><h2 id="title">Spectrum</h2><span><span id="label">Peak</span> <strong id="readout">—</strong></span></div>
       <canvas id="fft"></canvas>
-      <p class="note">Limit <strong id="limit">—</strong>. Faster vibrations can show as false peaks. <a href="#guide">Guide</a></p>
+      <p class="note">Limit <strong>30 Hz</strong>. Faster vibrations can show as false peaks. <a href="#guide">Guide</a></p>
     </section>
   </main>
   <noscript><p>This app needs JavaScript to read the motion sensor.</p></noscript>
@@ -141,7 +141,7 @@
     <h3>Questions</h3>
     <details>
       <summary>Which frequencies can a phone measure?</summary>
-      <p>Up to half the sensor rate. Browsers usually deliver about 60 samples per second, so the limit is about 30 Hz or 1800 rpm. The limit of your phone is shown below the spectrum.</p>
+      <p>Up to half the sensor rate. Browsers usually deliver about 60 samples per second, so the limit is about 30 Hz or 1800 rpm. The spectrum always shows 0 to 30 Hz.</p>
     </details>
     <details>
       <summary>Why can a peak be false?</summary>

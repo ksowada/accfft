@@ -4,6 +4,7 @@ const N = 128,
   WAIT_TIME = 3000, // ms to put the device down before measuring
   MEASURE_TIME = 10000, // ms
   WAVE_TIME = 2000, // ms shown in the live waveform
+  MAX_FREQ = 30, // Hz, right end of the spectrum, half the usual sensor rate
   GRAVITY_TIME = 1000, // ms, time constant to find gravity in the values
   buffer = { x: [], y: [], z: [], t: [] }, // last N samples, for the spectrum
   recent = { x: [], y: [], z: [], t: [] }; // last WAVE_TIME, for the waveform
@@ -23,7 +24,6 @@ let running = false,
   result = null, // finished measurement, shown instead of live data
   wakeLock = null,
   cursor = null, // frequency picked in the spectrum
-  maxFreq = 0, // right end of the spectrum
   latest = null, // last sensor values
   gravity = null, // slow average of the sensor values
   statistics = null, // of all values since the start, with and without gravity
@@ -118,8 +118,6 @@ function paint(
     all = series.flat();
   ctx.clearRect(0, 0, r.width, r.height);
   if (!live || positions.length < 2) delete scales[canvas.id];
-  // Without data the spectrum has no known range, the waveform always has one.
-  if (!(axis.max > axis.min)) return;
   const lo = fromZero ? 0 : Math.min(...all, -0.1),
     hi = Math.max(...all, 0.1),
     scale = live
@@ -345,32 +343,33 @@ function draw() {
   });
   // While measuring, the spectrum is the average from the start until now.
   const average = result || measurement?.average,
-    [x, y, z] = average ? average.spectra : liveSpectra(),
     rate = average ? average.rate : sampleRate,
+    // A faster sensor also measures frequencies outside of the chart.
+    [x, y, z] = (average ? average.spectra : liveSpectra()).map((s) =>
+      s.filter((_, i) => (i * rate) / N <= MAX_FREQ),
+    ),
     // Combining the spectra keeps gravity from distorting the frequencies.
     mag = x.map((v, i) => Math.hypot(v, y[i], z[i])),
     // The average of a finished measurement has much less random noise.
     peak = findPeak(mag, rate, result ? 2 : 3);
-  maxFreq = mag.length ? ((N / 2 - 1) * rate) / N : 0;
   const spectra = totalOnly ? [mag] : [x, y, z, mag];
   paint(el("fft"), spectra, totalOnly ? ["m"] : ["x", "y", "z", "m"], {
-    axis: { min: 0, max: maxFreq, unit: "Hz" },
+    axis: { min: 0, max: MAX_FREQ, unit: "Hz" },
     positions: mag.map((v, i) => (i * rate) / N),
     fromZero: true,
     live: !result,
     marks: peak ? [{ x: (peak.bin * rate) / N, y: mag[peak.bin] }] : [],
-    cursor: cursor === null ? null : Math.min(cursor, maxFreq),
+    cursor,
   });
   el("title").textContent = average ? "Average" : "Spectrum";
   showReadout(mag, rate, peak);
-  el("limit").textContent = rate ? `${Math.floor(rate / 2)} Hz` : "—";
 }
 // Total at the picked frequency, or the peak if none is picked.
 function showReadout(mag, rate, peak) {
   const picked = mag.length > 0 && cursor !== null;
   let value = peak;
   if (picked) {
-    const bin = Math.min(Math.round((cursor * N) / rate), N / 2 - 1);
+    const bin = Math.min(Math.round((cursor * N) / rate), mag.length - 1);
     value = { freq: (bin * rate) / N, amplitude: mag[bin] };
   }
   el("label").textContent = picked ? "At" : "Peak";
@@ -663,12 +662,11 @@ let press = null; // where the finger went down, and whether on the line
 function pick(e) {
   const r = chart.getBoundingClientRect(),
     part = (e.clientX - r.left - GUTTER) / (r.width - 8 - GUTTER);
-  return Math.min(Math.max(part, 0), 1) * maxFreq;
+  return Math.min(Math.max(part, 0), 1) * MAX_FREQ;
 }
 chart.onpointerdown = (e) => {
-  if (!maxFreq) return;
   const freq = pick(e),
-    onLine = cursor !== null && Math.abs(freq - cursor) < maxFreq * 0.05;
+    onLine = cursor !== null && Math.abs(freq - cursor) < MAX_FREQ * 0.05;
   press = { x: e.clientX, onLine };
   if (!onLine) cursor = freq;
 };
