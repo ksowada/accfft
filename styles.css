@@ -51,7 +51,9 @@ h2 {
 }
 .controls {
   display: grid;
-  grid-template-columns: 1fr 1.2fr auto; /* fixed while the texts change */
+  /* Fixed while the texts change. The space on the right is free for more. */
+  grid-template-columns: 64px 130px auto;
+  justify-content: start;
   gap: 8px;
 }
 button {
@@ -109,7 +111,12 @@ section {
   border-radius: 8px;
   padding: 4px 6px;
 }
-.value span {
+.value {
+  color: inherit;
+  font-weight: 400;
+  text-align: left;
+}
+.value > span {
   display: block;
   color: #aeb8ca;
   font-size: 0.8rem;

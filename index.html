@@ -103,13 +103,13 @@
 <body>
   <main>
     <header><h1>Accelerometer FFT</h1><span id="status">Waiting to start</span></header>
-    <div class="controls"><button id="toggle">Start sensor</button><button id="measure">Measure</button><button id="clear" disabled>Clear</button></div>
-    <!-- The values are also the legend of both charts. -->
+    <div class="controls"><button id="toggle">Start</button><button id="measure">Measure</button><button id="clear" disabled>Clear</button></div>
+    <!-- The values are also the legend of both charts. A tap switches the statistic. -->
     <div class="values">
-      <div class="value"><span><i class="dot x"></i>X m/s²</span><strong id="vx">—</strong></div>
-      <div class="value"><span><i class="dot y"></i>Y m/s²</span><strong id="vy">—</strong></div>
-      <div class="value"><span><i class="dot z"></i>Z m/s²</span><strong id="vz">—</strong></div>
-      <div class="value"><span><i class="dot m"></i>Total m/s²</span><strong id="vm">—</strong></div>
+      <button class="value"><span><i class="dot x"></i>X <span class="mode">m/s²</span></span><strong id="vx">—</strong></button>
+      <button class="value"><span><i class="dot y"></i>Y <span class="mode">m/s²</span></span><strong id="vy">—</strong></button>
+      <button class="value"><span><i class="dot z"></i>Z <span class="mode">m/s²</span></span><strong id="vz">—</strong></button>
+      <button class="value"><span><i class="dot m"></i>Total <span class="mode">m/s²</span></span><strong id="vm">—</strong></button>
     </div>
     <section><div class="head"><h2>Acceleration</h2><button id="only" class="switch" aria-pressed="true">Total only</button><button id="zero" class="switch" aria-pressed="true">Zero g</button><span id="rate"></span></div><canvas id="wave"></canvas></section>
     <section><div class="head"><h2 id="title">Spectrum</h2><span><span id="label">Peak</span> <strong id="readout">—</strong></span></div>
@@ -128,7 +128,7 @@
       <li>Within 3 seconds, put the phone flat on the vibrating object and let go.</li>
       <li>Wait 10 seconds. The averaged spectrum stays on screen, with the strongest frequency above it in Hz and rpm. It shows “—” if no vibration stands out from the noise.</li>
     </ol>
-    <p>For a quick look, press <b>Start sensor</b> and watch the live charts. Tap or drag in the spectrum to read any other frequency. Switch off <b>Total only</b> to see the X, Y and Z axis in both charts. The green line over time shows the movement along the strongest direction. <b>Zero g</b> removes gravity from the values and the movement over time. Switch it off to see the full sensor values, about 9.81 m/s² in total at rest. The spectrum never includes gravity.</p>
+    <p>For a quick look, press <b>Start</b> and watch the live charts. Tap one of the four values above the charts to switch them from the actual value to the minimum, maximum or mean since the start. Tap or drag in the spectrum to read any other frequency. Switch off <b>Total only</b> to see the X, Y and Z axis in both charts. The green line over time shows the movement along the strongest direction. <b>Zero g</b> removes gravity from the values and the movement over time. Switch it off to see the full sensor values, about 9.81 m/s² in total at rest. The spectrum never includes gravity.</p>
 
     <h3>What you can check</h3>
     <ul>

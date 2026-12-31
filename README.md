@@ -7,7 +7,7 @@ It is built for mobile phones. It can show frequencies of vibrations.
 
 ## Usage
 
-Open the app on a phone, press **Start sensor** and allow motion access if the browser asks. Browsers only provide sensor data on secure pages (HTTPS or localhost).
+Open the app on a phone, press **Start** and allow motion access if the browser asks. Browsers only provide sensor data on secure pages (HTTPS or localhost).
 
 For a steady reading, press **Measure** and put the phone down. After 3 seconds the app records for 10 seconds, averages the spectra as it goes and keeps the result on screen, with the waveform of the whole recording. The button shows the progress; press it again to cancel.
 
@@ -16,6 +16,8 @@ If the phone pauses the sensor, for example while it lies still, the last value 
 The strongest frequency is shown above the spectrum, also in rpm to compare it with a motor or drum. Tap or drag in the spectrum to read any other frequency, and tap the line to remove it.
 
 The highest frequency that can be measured is half the sensor rate, and is shown below the spectrum. With 60 samples per second it is 30 Hz. Faster vibrations can appear at a false, lower frequency: 50 Hz would show up as 10 Hz.
+
+Tap one of the four values (X, Y, Z, Total) to switch all of them from the actual value to the minimum, maximum and mean, and back. The statistics cover everything from **Start** to **Stop** and are updated live. **Clear** and the recording of a measurement start them again.
 
 **Zero g** removes gravity from the values and the waveform. Switch it off to see the full sensor values, about 9.81 m/s² in total at rest. The spectrum never includes gravity.
 

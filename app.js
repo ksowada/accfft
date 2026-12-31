@@ -26,6 +26,8 @@ let running = false,
   maxFreq = 0, // right end of the spectrum
   latest = null, // last sensor values
   gravity = null, // slow average of the sensor values
+  statistics = null, // of all values since the start, with and without gravity
+  shown = "actual", // what the four values show, one of MODES
   totalOnly = true, // hide the single directions in both charts
   zeroG = true; // remove gravity from the values and the waveform
 try {
@@ -34,6 +36,7 @@ try {
 } catch {
   // Storage can be blocked, then the choices are not remembered.
 }
+const MODES = ["actual", "min", "max", "mean"]; // in the order of the taps
 const colors = { x: "#ff7272", y: "#70a7ff", z: "#f6d365", m: "#69d6a5" };
 const GUTTER = 38, // space for the labels of the vertical axis
   TOP = 24, // space for its unit
@@ -455,6 +458,8 @@ function clearSamples() {
   sampleRate = 0;
   liveCache = null;
   result = null;
+  statistics = null;
+  showValues();
   el("rate").textContent = "";
 }
 // Time of the event itself, because a busy page handles it later. The current
@@ -464,12 +469,37 @@ function eventTime(e, now) {
     last = buffer.t.at(-1) ?? -Infinity;
   return time > last && time <= now && now - time < 1000 ? time : now;
 }
+const withTotal = (values) => [...values, Math.hypot(...values)];
+const withoutGravity = () => latest.map((v, i) => v - gravity[i]);
+// Both kinds are always collected, so "Zero g" can be switched at any time.
+function updateStatistics() {
+  const empty = () => ({
+    count: 0,
+    min: Array(4).fill(Infinity),
+    max: Array(4).fill(-Infinity),
+    mean: Array(4).fill(0),
+  });
+  statistics ??= { full: empty(), zeroG: empty() };
+  const add = (s, values) => {
+    s.count++;
+    withTotal(values).forEach((v, i) => {
+      s.min[i] = Math.min(s.min[i], v);
+      s.max[i] = Math.max(s.max[i], v);
+      s.mean[i] += (v - s.mean[i]) / s.count;
+    });
+  };
+  add(statistics.full, latest);
+  add(statistics.zeroG, withoutGravity());
+}
 function showValues() {
-  if (!latest) return;
-  const values = zeroG ? latest.map((v, i) => v - gravity[i]) : latest;
-  [...values, Math.hypot(...values)].forEach((v, i) => {
+  let values = null;
+  if (shown !== "actual") values = statistics?.[zeroG ? "zeroG" : "full"][shown];
+  else if (latest) values = withTotal(zeroG ? withoutGravity() : latest);
+  [..."xyzm"].forEach((k, i) => {
     // Adding 0 turns -0 into 0, so there is no "-0.00".
-    el("v" + "xyzm"[i]).textContent = (Math.round(v * 100) / 100 + 0).toFixed(2);
+    el("v" + k).textContent = values
+      ? (Math.round(values[i] * 100) / 100 + 0).toFixed(2)
+      : "—";
   });
 }
 function motion(e) {
@@ -482,6 +512,7 @@ function motion(e) {
     ? gravity.map((g, i) => g + (latest[i] - g) * part)
     : latest;
   lastEvent = now;
+  updateStatistics();
   showValues();
   if (!receiving && !measurement) status.textContent = "Reading live sensor";
   receiving = true;
@@ -562,7 +593,7 @@ async function start() {
     running = true;
     lastEvent = performance.now();
     receiving = false;
-    toggle.textContent = "Stop sensor";
+    toggle.textContent = "Stop";
     clear.disabled = false;
     status.textContent = "Sensor started";
     keepScreenOn();
@@ -575,7 +606,7 @@ async function start() {
 function stop(message) {
   window.removeEventListener("devicemotion", motion);
   running = false;
-  toggle.textContent = "Start sensor";
+  toggle.textContent = "Start";
   cancelMeasurement(message);
   wakeLock?.release();
   wakeLock = null;
@@ -592,6 +623,16 @@ clear.onclick = () => {
   cancelMeasurement("Samples cleared");
   clearSamples();
 };
+// A tap on any of the four values switches all of them.
+document.querySelectorAll(".value").forEach((tile) => {
+  tile.onclick = () => {
+    shown = MODES[(MODES.indexOf(shown) + 1) % MODES.length];
+    document.querySelectorAll(".mode").forEach((label) => {
+      label.textContent = shown === "actual" ? "m/s²" : shown;
+    });
+    showValues();
+  };
+});
 function showSwitches() {
   only.setAttribute("aria-pressed", totalOnly);
   zero.setAttribute("aria-pressed", zeroG);
