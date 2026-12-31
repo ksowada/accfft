@@ -3,7 +3,7 @@ Webapp that shows accelerometer data in time and fft
 
 It is built for mobile phones. It can show frequencies of vibrations.
 
-![Screenshot](Screenshot.png)
+<img src="Screenshot.jpg" width="320" alt="Finished measurement with the waveform over 10 seconds and the averaged spectrum, peak at 6.7 Hz or 400 rpm">
 
 ## Usage
 
