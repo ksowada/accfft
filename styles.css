@@ -5,6 +5,8 @@
   font:
     14px/1.3 system-ui,
     sans-serif;
+  -webkit-text-size-adjust: 100%; /* no larger text when the phone is turned */
+  text-size-adjust: 100%;
   background: #10131b;
   color: #edf1f8;
 }
@@ -218,4 +220,36 @@ footer {
 }
 footer a {
   padding: 12px 0;
+}
+/* Phone held sideways: the full width is used, buttons and values share a row.
+   The first chart fills the rest of the screen, the second one the next screen. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body {
+    max-width: none;
+  }
+  main {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 8px;
+  }
+  header,
+  section {
+    grid-column: 1 / -1;
+  }
+  .controls {
+    grid-template-columns: 64px 124px auto;
+    gap: 6px;
+  }
+  section {
+    box-sizing: border-box;
+    min-width: 0;
+    height: calc(100svh - 16px);
+  }
+  .values + section {
+    height: max(calc(100svh - 104px), min(190px, 100svh - 16px));
+  }
+  canvas {
+    flex: 1 1 0;
+    height: 0;
+  }
 }
