@@ -47,9 +47,10 @@ The canonical link, the preview tags (`og:`) and the structured data in `index.h
 | `index.html` | Page structure |
 | `app.js` | Sensor reading, Fourier transform and charts |
 | `styles.css` | Styling |
+| `fonts/` | The font Space Grotesk (Latin characters) and its license, built into the stylesheet |
 | `public/` | Icons, web app manifest and the preview image `banner.jpg`, copied to `dist/` unchanged |
 | `vite.config.js` | Build configuration |
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The font Space Grotesk is under the SIL Open Font License, see [fonts/OFL.txt](fonts/OFL.txt).

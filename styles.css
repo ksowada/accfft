@@ -1,9 +1,17 @@
 /* Made for phones: the app fits on one screen, the charts share the height that
    is left. */
+/* The same font on every phone, so the layout is the same too. "inline" puts it
+   into the built stylesheet: it is there from the start and nothing moves. */
+@font-face {
+  font-family: "Space Grotesk";
+  font-weight: 300 700;
+  font-display: block;
+  src: url("./fonts/space-grotesk.woff2?inline") format("woff2");
+}
 :root {
   color-scheme: dark;
   font:
-    14px/1.3 system-ui,
+    14px/1.3 "Space Grotesk",
     sans-serif;
   -webkit-text-size-adjust: 100%; /* no larger text when the phone is turned */
   text-size-adjust: 100%;

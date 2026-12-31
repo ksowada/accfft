@@ -127,7 +127,7 @@ function paint(
       GUTTER + ((v - axis.min) / (axis.max - axis.min)) * (right - GUTTER),
     toY = (v) =>
       bottom - ((v - scale.min) / (scale.max - scale.min)) * (bottom - TOP);
-  ctx.font = "12px system-ui, sans-serif";
+  ctx.font = '12px "Space Grotesk", sans-serif';
   ctx.fillStyle = "#aeb8ca";
   ctx.lineWidth = 1;
   const line = (x1, y1, x2, y2, color) => {
