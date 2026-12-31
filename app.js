@@ -363,6 +363,16 @@ function draw() {
   });
   el("title").textContent = average ? "Average" : "Spectrum";
   showReadout(mag, rate, peak);
+  showLimit(average || buffer.t.length === N ? rate / 2 : MAX_FREQ);
+}
+let limit = MAX_FREQ; // Hz, as shown in the note
+// Highest frequency that can be measured, half the sensor rate. The usual value
+// is shown until the rate is known.
+function showLimit(freq) {
+  // A little tolerance keeps the number from switching back and forth.
+  if (Math.abs(freq - limit) < 0.7) return;
+  limit = Math.round(freq);
+  el("limit").textContent = `${limit} Hz`;
 }
 // Total at the picked frequency, or the peak if none is picked.
 function showReadout(mag, rate, peak) {
