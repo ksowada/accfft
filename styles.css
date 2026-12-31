@@ -69,11 +69,10 @@ button {
 button:disabled {
   opacity: 0.55;
 }
-/* Small switch in the chart heading, so it takes no extra height. */
-#only {
+/* Small switches in the chart heading, so they take no extra height. */
+.switch {
   position: relative;
   min-height: 0;
-  margin-right: auto;
   padding: 0 8px;
   border: 1px solid #69d6a5;
   border-radius: 10px;
@@ -81,12 +80,15 @@ button:disabled {
   font-weight: 400;
   line-height: 17px;
 }
-#only::after {
+#zero {
+  margin-right: auto;
+}
+.switch::after {
   content: "";
   position: absolute;
-  inset: -12px -6px; /* larger area to tap */
+  inset: -12px -5px; /* larger area to tap */
 }
-#only[aria-pressed="false"] {
+.switch[aria-pressed="false"] {
   background: none;
   border-color: #5a6a88;
   color: #aeb8ca;
@@ -209,7 +211,4 @@ footer {
 }
 footer a {
   padding: 12px 0;
-}
-#rate:not(:empty)::before {
-  content: " · ";
 }

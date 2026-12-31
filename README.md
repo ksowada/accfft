@@ -17,6 +17,8 @@ The strongest frequency is shown above the spectrum, also in rpm to compare it w
 
 The highest frequency that can be measured is half the sensor rate, and is shown below the spectrum. With 60 samples per second it is 30 Hz. Faster vibrations can appear at a false, lower frequency: 50 Hz would show up as 10 Hz.
 
+**Zero g** removes gravity from the values and the waveform. Switch it off to see the full sensor values, about 9.81 m/s² in total at rest. The spectrum never includes gravity.
+
 ## Development
 
 The app is plain HTML, CSS and JavaScript, built with [Vite](https://vite.dev). It needs Node.js and npm.

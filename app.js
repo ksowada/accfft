@@ -4,6 +4,7 @@ const N = 128,
   WAIT_TIME = 3000, // ms to put the device down before measuring
   MEASURE_TIME = 10000, // ms
   WAVE_TIME = 2000, // ms shown in the live waveform
+  GRAVITY_TIME = 1000, // ms, time constant to find gravity in the values
   buffer = { x: [], y: [], z: [], t: [] }, // last N samples, for the spectrum
   recent = { x: [], y: [], z: [], t: [] }; // last WAVE_TIME, for the waveform
 const el = (id) => document.getElementById(id),
@@ -11,6 +12,7 @@ const el = (id) => document.getElementById(id),
   measure = el("measure"),
   clear = el("clear"),
   only = el("only"),
+  zero = el("zero"),
   status = el("status");
 let running = false,
   receiving = false, // a sample arrived since the start
@@ -22,11 +24,15 @@ let running = false,
   wakeLock = null,
   cursor = null, // frequency picked in the spectrum
   maxFreq = 0, // right end of the spectrum
-  totalOnly = true; // hide the single directions in both charts
+  latest = null, // last sensor values
+  gravity = null, // slow average of the sensor values
+  totalOnly = true, // hide the single directions in both charts
+  zeroG = true; // remove gravity from the values and the waveform
 try {
   totalOnly = localStorage.getItem("accfft-total-only") !== "false";
+  zeroG = localStorage.getItem("accfft-zero-g") !== "false";
 } catch {
-  // Storage can be blocked, then the choice is not remembered.
+  // Storage can be blocked, then the choices are not remembered.
 }
 const colors = { x: "#ff7272", y: "#70a7ff", z: "#f6d365", m: "#69d6a5" };
 const GUTTER = 38, // space for the labels of the vertical axis
@@ -317,11 +323,14 @@ function draw() {
     times = wave
       ? wave.times
       : recent.t.map((t) => (t - recent.t.at(-1)) / 1000);
-  // Gravity is constant, so removing the mean leaves the vibration.
-  const vibration = data.map(withoutMean),
-    total = alongStrongest(vibration);
+  // Gravity is constant, so removing the mean leaves the vibration. With gravity
+  // the total is the length of the vector, about 9.81 m/s² at rest.
+  const single = zeroG ? data.map(withoutMean) : data,
+    total = zeroG
+      ? alongStrongest(single)
+      : data[0].map((v, i) => Math.hypot(v, data[1][i], data[2][i]));
   // The total is drawn first, so it does not cover the single directions.
-  const waves = totalOnly ? [total] : [total, ...vibration];
+  const waves = totalOnly ? [total] : [total, ...single];
   paint(el("wave"), waves, ["m", "x", "y", "z"], {
     axis: {
       min: wave ? 0 : -WAVE_TIME / 1000,
@@ -455,13 +464,25 @@ function eventTime(e, now) {
     last = buffer.t.at(-1) ?? -Infinity;
   return time > last && time <= now && now - time < 1000 ? time : now;
 }
+function showValues() {
+  if (!latest) return;
+  const values = zeroG ? latest.map((v, i) => v - gravity[i]) : latest;
+  [...values, Math.hypot(...values)].forEach((v, i) => {
+    // Adding 0 turns -0 into 0, so there is no "-0.00".
+    el("v" + "xyzm"[i]).textContent = (Math.round(v * 100) / 100 + 0).toFixed(2);
+  });
+}
 function motion(e) {
   const a = e.accelerationIncludingGravity || e.acceleration,
     now = performance.now();
   if (!a || ![a.x, a.y, a.z].every(Number.isFinite)) return;
+  latest = [a.x, a.y, a.z];
+  const part = 1 - Math.exp((lastEvent - now) / GRAVITY_TIME);
+  gravity = gravity
+    ? gravity.map((g, i) => g + (latest[i] - g) * part)
+    : latest;
   lastEvent = now;
-  ["x", "y", "z"].forEach((k) => (el("v" + k).textContent = a[k].toFixed(2)));
-  el("vm").textContent = Math.hypot(a.x, a.y, a.z).toFixed(2);
+  showValues();
   if (!receiving && !measurement) status.textContent = "Reading live sensor";
   receiving = true;
   if (measurement?.hold) return;
@@ -536,6 +557,7 @@ async function start() {
       if (p !== "granted") throw Error("Motion permission was not granted.");
     }
     clearSamples();
+    gravity = null;
     window.addEventListener("devicemotion", motion);
     running = true;
     lastEvent = performance.now();
@@ -570,19 +592,30 @@ clear.onclick = () => {
   cancelMeasurement("Samples cleared");
   clearSamples();
 };
-function showTotalOnly() {
+function showSwitches() {
   only.setAttribute("aria-pressed", totalOnly);
+  zero.setAttribute("aria-pressed", zeroG);
 }
-only.onclick = () => {
-  totalOnly = !totalOnly;
-  showTotalOnly();
+function remember(key, value) {
   try {
-    localStorage.setItem("accfft-total-only", totalOnly);
+    localStorage.setItem(key, value);
   } catch {
     // See above.
   }
+}
+only.onclick = () => {
+  totalOnly = !totalOnly;
+  showSwitches();
+  remember("accfft-total-only", totalOnly);
 };
-showTotalOnly();
+zero.onclick = () => {
+  zeroG = !zeroG;
+  delete scales.wave; // the values jump, so the scale does too
+  showSwitches();
+  showValues();
+  remember("accfft-zero-g", zeroG);
+};
+showSwitches();
 // Tap or drag in the spectrum to read a frequency, tap the line to remove it.
 const chart = el("fft");
 let press = null; // where the finger went down, and whether on the line

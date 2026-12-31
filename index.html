@@ -111,7 +111,7 @@
       <div class="value"><span><i class="dot z"></i>Z m/s²</span><strong id="vz">—</strong></div>
       <div class="value"><span><i class="dot m"></i>Total m/s²</span><strong id="vm">—</strong></div>
     </div>
-    <section><div class="head"><h2>Acceleration</h2><button id="only" aria-pressed="true">Total only</button><span>a − mean<span id="rate"></span></span></div><canvas id="wave"></canvas></section>
+    <section><div class="head"><h2>Acceleration</h2><button id="only" class="switch" aria-pressed="true">Total only</button><button id="zero" class="switch" aria-pressed="true">Zero g</button><span id="rate"></span></div><canvas id="wave"></canvas></section>
     <section><div class="head"><h2 id="title">Spectrum</h2><span><span id="label">Peak</span> <strong id="readout">—</strong></span></div>
       <canvas id="fft"></canvas>
       <p class="note">Limit <strong id="limit">—</strong>. Faster vibrations can show as false peaks. <a href="#guide">Guide</a></p>
@@ -128,7 +128,7 @@
       <li>Within 3 seconds, put the phone flat on the vibrating object and let go.</li>
       <li>Wait 10 seconds. The averaged spectrum stays on screen, with the strongest frequency above it in Hz and rpm. It shows “—” if no vibration stands out from the noise.</li>
     </ol>
-    <p>For a quick look, press <b>Start sensor</b> and watch the live charts. Tap or drag in the spectrum to read any other frequency. Switch off <b>Total only</b> to see the X, Y and Z axis in both charts. The green line over time shows the movement along the strongest direction.</p>
+    <p>For a quick look, press <b>Start sensor</b> and watch the live charts. Tap or drag in the spectrum to read any other frequency. Switch off <b>Total only</b> to see the X, Y and Z axis in both charts. The green line over time shows the movement along the strongest direction. <b>Zero g</b> removes gravity from the values and the movement over time. Switch it off to see the full sensor values, about 9.81 m/s² in total at rest. The spectrum never includes gravity.</p>
 
     <h3>What you can check</h3>
     <ul>
